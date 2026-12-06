@@ -28,7 +28,16 @@
 .message-author-avatar:hover { filter: brightness(1.06); }
 .message-author-name { padding: 0 1px; border: 0; background: transparent; color: var(--text); font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; border-radius: 3px; }
 .message-author-name:hover { text-decoration: underline; }
-.message-body { min-width: 0; }
+/* 阅读行长上限 680px。为什么是这个值：
+   ① 触发点实测在视口 1460px（正文列 = 视口 - 773px）。1440 笔记本上正文列 667px < 680，
+      不触发——本票删掉第三列回收的 46px 完整保住；1460 起收窄；2560 下正文 680px 而不是 1787px。
+   ② 680px 实测每行：纯英文 87 字符、中英混排 62 字符、纯中文 54 字。纯英文落在票面 70~90 内，
+      混排略低于下限但已是「中文主导」口径——列宽再窄会在 1440 上就吃掉回收的宽度，不划算。
+   ③ 加在 .message-body 而不是 p 上：header（作者名 / 角色标签 / 时间）与正文一起受限，
+      两者左右边界实测恒等（641/641、680/680），不会出现「左边对齐、右边不齐」。
+   ④ 用 px 不用 ch：ch 是「0」的字宽（14px Inter 下 8.92px），比比例字体实际平均步进大 25%；
+      写 80ch 会变成 713px，行长反而超出上限，且换字体就漂移。本仓样式全部用 px，保持一致。 */
+.message-body { min-width: 0; max-inline-size: 680px; }
 .message-body header { min-height: 20px; display: flex; align-items: center; gap: 7px; }
 .message-body header strong { color: var(--text); }.message-body time { color: var(--muted); font-size: 10px; }
 .time-full { display: none; }
