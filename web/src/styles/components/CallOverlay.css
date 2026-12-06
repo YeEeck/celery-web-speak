@@ -7,8 +7,9 @@
 
 .call-action { width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: white; background: var(--active); cursor: pointer; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
 .call-action:hover { transform: scale(1.06); }
-/* 合并后的 --success 比原 --green 亮，白图标在其上只有 2.4:1，改与 .call-action.muted 一致的深墨。 */
-.call-action.accept { background: var(--success); color: #17181a; }
+/* 绿底上的前景色随主题反向：暗色 --success 亮，要深墨；浅色 --success 暗，要白。
+   写死一边会在另一边掉到 4.5 以下（暗色白 2.36、浅色深墨 3.29），由 --on-success 承担。 */
+.call-action.accept { background: var(--success); color: var(--on-success); }
 .call-action.accept:hover { background: color-mix(in srgb, var(--success) 86%, white); }
 .call-action.reject, .call-action.hangup { background: var(--red); }
 .call-action.reject:hover, .call-action.hangup:hover { background: var(--red-hover); }

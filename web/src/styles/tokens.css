@@ -34,6 +34,9 @@
   --muted: #b5bac1;
   --faint: #a3a7af;
   --success: #35c06e;
+  /* 绿底上的前景色。两个主题方向相反：暗色 --success 亮，要深墨；浅色 --success 暗，要白。
+     写死任一边都会在另一边掉到 3:1 以下。 */
+  --on-success: #17181a;
   --yellow: #f0b232;
   --red: #da373c;
   --red-hover: #a1282c;
@@ -90,7 +93,11 @@
      spec 定的 #676c75 在 --elevated 上是 4.4972（工具判 large-text-only，只是四舍五入成 4.50），
      差 0.003 未达标；上移两格取 #676b74：白 5.34 / #f2f3f5 4.81 / #ebedef 4.55。 */
   --faint: #676b74;
-  --success: #1d8a47;
+  /* 旧值 #1d8a47 在白 / 侧栏 / 抬高面上只有 4.39 / 3.96 / 3.74，都不达 AA。
+     往中间收一档取 #167a3f：5.40 / 4.86 / 4.60 全过；同时比旧值暗，做背景也不刺眼。
+     --invite-active-fg（邀请业务态）不并入 --success，保持原值。 */
+  --success: #167a3f;
+  --on-success: #ffffff;
   --yellow: #c69520;
   --red: #c0343a;
   --red-hover: #8f262b;
