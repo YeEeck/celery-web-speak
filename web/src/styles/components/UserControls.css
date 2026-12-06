@@ -23,8 +23,8 @@
 .voice-volume-popover.is-muted input:is(:hover, :focus-visible) { --range-accent: var(--muted); accent-color: var(--muted); }
 .voice-preference-feedback { position: absolute; z-index: 24; right: 8px; bottom: calc(100% + 7px); max-width: calc(100% - 16px); padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--elevated); box-shadow: 0 7px 20px rgba(0,0,0,.35); color: var(--muted); font-size: 10px; line-height: 1.35; }
 .voice-control-divider { width: 1px; height: 22px; margin: 0 4px; flex: 0 0 auto; background: var(--line); }
-.icon-button.active { color: var(--success-fg); background: var(--active); }
-.icon-button.active:hover:not(:disabled), .icon-button.active:focus-visible { color: var(--success-fg); background: var(--active); }
+.icon-button.active { color: var(--success); background: var(--active); }
+.icon-button.active:hover:not(:disabled), .icon-button.active:focus-visible { color: var(--success); background: var(--active); }
 @media (hover: hover) and (pointer: fine) {
   .transmission-mode-button:hover:not(:disabled)::before { opacity: 1; }
   .transmission-mode-control:hover .transmission-mode-tooltip { visibility: visible; opacity: 1; transform: translateY(0); }

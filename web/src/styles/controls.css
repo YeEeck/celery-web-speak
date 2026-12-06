@@ -36,7 +36,7 @@ input:not([type="range"]):not([type="checkbox"]):focus, textarea:focus { border-
 .submit-button { width: 100%; margin-top: 4px; }
 .submit-button span { flex: 1; }
 .form-error { color: var(--danger-fg); font-size: 13px; }
-.form-success { color: var(--success-fg); font-size: 13px; }
+.form-success { color: var(--success); font-size: 13px; }
 
 .audio-level-control > span:first-child { display: flex; justify-content: space-between; align-items: baseline; }
 .audio-level-control strong { color: var(--text); font-size: 12px; }

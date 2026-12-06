@@ -8,18 +8,18 @@
 .voice-members-preview .voice-member-main { cursor: default; }
 .voice-members-preview .voice-member-main:hover { background: transparent; color: var(--muted); }
 .voice-member-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.voice-member-name.speaking { color: var(--success-fg); }
+.voice-member-name.speaking { color: var(--success); }
 .voice-member-name small { color: var(--faint); font-size: 10px; }
 .voice-status-icons { display: inline-flex; flex: 0 0 auto; gap: 4px; }
 .voice-status-icon { display: inline-flex; }
-.background-audio-status { color: var(--success-fg); }
+.background-audio-status { color: var(--success); }
 .background-audio-status.inactive { color: var(--muted); }
 /* ADR-0030：本地静音以黄色替代对方自身状态色（灰/绿），仅当前用户可见。 */
 .voice-status-icon.local-muted { color: var(--yellow); }
 .quality-bars { width: 16px; height: 14px; display: flex; flex: 0 0 16px; gap: 2px; align-items: flex-end; }
 .quality-bars i { width: 3px; background: var(--faint-icon); border-radius: 1px; }
 .quality-bars i:nth-child(1) { height: 5px; }.quality-bars i:nth-child(2) { height: 9px; }.quality-bars i:nth-child(3) { height: 13px; }
-.quality-bars i.lit { background: var(--green); }
+.quality-bars i.lit { background: var(--success); }
 .quality-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-icon); margin: 4px 5px; }
 .guild-muted { position: absolute; left: 46px; bottom: -3px; font-size: 9px; color: var(--danger-fg); }
 .voice-notice, .voice-error { margin: 5px 8px; color: var(--yellow); font-size: 11px; display: flex; align-items: center; gap: 5px; }

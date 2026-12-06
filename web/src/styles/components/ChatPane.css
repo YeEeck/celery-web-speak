@@ -3,7 +3,7 @@
 .channel-title { font-size: 14px; }
 .header-divider { width: 1px; height: 22px; margin: 0 4px; background: var(--line); }
 .chat-header small { color: var(--faint); }
-.socket-state.online { color: var(--success-fg); }.socket-state.connecting { color: var(--yellow); }.socket-state.offline { color: var(--danger-fg); }
+.socket-state.online { color: var(--success); }.socket-state.connecting { color: var(--yellow); }.socket-state.offline { color: var(--danger-fg); }
 .member-toggle { margin-left: auto; }
 .member-toggle.active { color: var(--text); background: var(--active); }
 .message-list-wrap { position: relative; min-height: 0; }
@@ -11,7 +11,7 @@
 .virtual-message-list { position: relative; width: 100%; }
 .virtual-message-row { position: absolute; top: 0; left: 0; width: 100%; padding-top: 5px; }
 .virtual-message-row.history-row { padding-top: 0; }
-.load-earlier { margin: 12px auto 0; border: 0; background: transparent; color: var(--link-fg); display: flex; align-items: center; gap: 4px; cursor: pointer; transition: var(--t-fast); }
+.load-earlier { margin: 12px auto 0; border: 0; background: transparent; color: var(--accent-2); display: flex; align-items: center; gap: 4px; cursor: pointer; transition: var(--t-fast); }
 .load-earlier:hover:not(:disabled) { color: var(--text); }
 .load-earlier:disabled { cursor: wait; }
 .channel-intro { min-height: 205px; display: flex; flex-direction: column; justify-content: flex-end; padding: 28px 16px 18px; }
@@ -33,8 +33,8 @@
 .message-row:hover .time-short { display: none; }
 .message-row:hover .time-full { display: inline; }
 .message-body p { color: var(--text); line-height: 1.42; white-space: pre-wrap; overflow-wrap: anywhere; }
-.message-mention { color: var(--link-fg); font-weight: 600; cursor: pointer; user-select: text; }
-.message-mention-self { color: var(--link-fg); font-weight: 700; background: color-mix(in srgb, var(--link-fg) 22%, transparent); border-radius: 3px; }
+.message-mention { color: var(--accent-2); font-weight: 600; cursor: pointer; user-select: text; }
+.message-mention-self { color: var(--accent-2); font-weight: 700; background: color-mix(in srgb, var(--accent-2) 22%, transparent); border-radius: 3px; }
 .role-chip { padding: 1px 5px; border-radius: 3px; font-size: 9px; color: white; background: #3f844f; }
 .role-chip.owner { background: #a55f13; }.role-chip.admin { background: #3f6fa8; }
 .jump-to-latest { position: absolute; z-index: 3; left: 50%; bottom: 12px; min-height: 34px; max-width: calc(100% - 24px); transform: translateX(-50%); border: 1px solid var(--line); border-radius: 4px; padding: 0 12px; display: flex; align-items: center; gap: 6px; background: var(--elevated); color: var(--text); cursor: pointer; box-shadow: 0 5px 16px rgba(0,0,0,.32); }
@@ -58,9 +58,9 @@
 @supports not selector(::-webkit-scrollbar) { .composer:focus-within textarea { scrollbar-color: var(--faint) transparent; } }
 .composer-actions { min-width: 0; height: 38px; display: flex; align-items: center; justify-content: flex-end; }
 .character-count { color: var(--faint); font-size: 9px; padding: 0 8px; }.character-count.near { color: var(--yellow); }
-.send-button { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--code-fg); cursor: pointer; transition: var(--t-colors); }
+.send-button { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--accent-2); cursor: pointer; transition: var(--t-colors); }
 .send-button:hover:not(:disabled) { background: var(--hover); color: white; }
-.command-feedback { margin: 5px 16px; padding: 11px 14px; border: 1px solid var(--line); border-left: 3px solid var(--link-fg); border-radius: 6px; background: color-mix(in srgb, var(--elevated) 88%, var(--link-fg)); }
+.command-feedback { margin: 5px 16px; padding: 11px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent-2); border-radius: 6px; background: color-mix(in srgb, var(--elevated) 88%, var(--accent-2)); }
 .command-feedback.error { border-left-color: var(--danger-fg); background: color-mix(in srgb, var(--elevated) 92%, var(--danger-fg)); }
 .command-feedback-header { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
 .command-feedback-private { padding: 2px 5px; border-radius: 3px; background: var(--active); color: var(--faint); font-size: 10px; }

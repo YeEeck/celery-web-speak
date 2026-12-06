@@ -16,7 +16,7 @@
 .account-menu-status h4 { margin: 2px 0 4px; font-size: 11px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
 .account-menu-status button { min-height: 32px; }
 .status-option-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
-.status-option-dot.online { background: var(--green); }
+.status-option-dot.online { background: var(--success); }
 .status-option-dot.away { background: var(--yellow); }
 .account-menu-status-note { margin: 6px 2px 0; font-size: 10px; line-height: 1.5; color: var(--faint); }
 
