@@ -62,7 +62,8 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --rail: #ffffff;
+  /* 浅色 rail 不再与主区同白：与主区 1.26:1、与侧栏 1.14:1，四列靠色阶 + 发丝线分开。 */
+  --rail: #e3e5e8;
   --sidebar: #f2f3f5;
   --main: #ffffff;
   --panel: #f2f3f5;
@@ -70,8 +71,13 @@
   --input: #ffffff;
   --hover: #e0e1e5;
   --active: #d4d7dc;
+  /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
+     --active 在 rail 上只有 1.14:1（ΔL*≈5），rail 变深后分隔线会糊掉；
+     取 #bcbec3 恢复到 rail 变深之前的观感（ΔL*≈14）。暗色块不定义，回落到 --active。 */
+  --rail-line: #bcbec3;
   --line: #dcdee1;
-  /* 与暗色同一语义的层次发丝线；浅色取值由票 02 校准。 */
+  /* 与暗色同一语义的层次发丝线。实测：main 1.22 / 侧栏 1.22 / rail 1.22，
+     与暗色 rgba(255,255,255,.065) 的 1.22 / 1.22 / 1.19 同量级——看得见但克制。 */
   --hairline: rgba(0,0,0,.09);
   --text: #060607;
   --muted: #596162;

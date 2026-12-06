@@ -29,7 +29,9 @@
 .guild-button.platform-manage { display: grid; place-items: center; color: var(--muted); background: transparent; transition: var(--t-colors); }
 .guild-button.platform-manage:hover { background: var(--hover); color: var(--text); }
 .guild-unread { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 37px; border: 2px solid var(--rail); border-radius: 50%; background: var(--brand); }
-.rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--active); }
+/* rail 内部分隔线：浅色 rail 变深后 --active 只有 1.14:1，改用浅色专属的 --rail-line
+   （暗色未定义该 token，回落到 --active，观感不变）。 */
+.rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--rail-line, var(--active)); }
 .rail-status { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--sidebar); color: var(--faint); transition: var(--t-colors); }
 .rail-status:hover { background: var(--hover); }
 .rail-status.online { color: var(--success); }
@@ -37,7 +39,7 @@
 .rail-status.offline { color: var(--muted); }
 .rail-scroll { flex: 1 1 auto; width: 100%; min-height: 0; padding: 3px 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .rail-scroll::-webkit-scrollbar { display: none; }
-.rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--active); display: grid; place-items: center; gap: 6px; }
+.rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--rail-line, var(--active)); display: grid; place-items: center; gap: 6px; }
 .account-trigger { position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; cursor: pointer; }
 .account-trigger:hover .avatar { filter: brightness(1.08); }
 .account-trigger[aria-expanded="true"] .avatar { box-shadow: 0 0 0 2px var(--brand); }
