@@ -64,7 +64,7 @@ function openMember(event: MouseEvent | KeyboardEvent, member: User) {
     </section>
     <section v-if="offline.length">
       <h3>离线 — {{ offline.length }}</h3>
-      <div v-for="member in offline" :key="member.id" :class="['member-row', { active: selectedId === member.id }]" tabindex="0" role="button" :aria-label="`查看${member.displayName}的个人信息`" @click="openMember($event, member)" @keydown.enter="openMember($event, member)">
+      <div v-for="member in offline" :key="member.id" :class="['member-row', 'offline', { active: selectedId === member.id }]" tabindex="0" role="button" :aria-label="`查看${member.displayName}的个人信息`" @click="openMember($event, member)" @keydown.enter="openMember($event, member)">
         <UserAvatar :name="member.displayName" :size="34" :status="'offline'" :user="member" />
         <span><strong>{{ member.displayName }}</strong><small>@{{ member.username }}</small></span>
         <Crown v-if="member.role === 'owner'" :size="15" class="guild-role" aria-label="服务器所有者" />
