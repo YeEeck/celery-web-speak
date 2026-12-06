@@ -5,7 +5,7 @@
 .call-overlay-status.reconnecting { color: var(--yellow); }
 .call-overlay-actions { display: flex; gap: 16px; }
 
-.call-action { width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: white; background: var(--hover); cursor: pointer; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
+.call-action { width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: white; background: var(--active); cursor: pointer; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
 .call-action:hover { transform: scale(1.06); }
 .call-action.accept { background: var(--green); }
 .call-action.accept:hover { background: color-mix(in srgb, var(--green) 86%, white); }

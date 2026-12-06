@@ -25,12 +25,14 @@
   --panel: #232428;
   --elevated: #383a40;
   --input: #1e1f22;
-  --hover: #35373c;
+  --hover: rgba(255,255,255,.06);
   --active: #404249;
   --line: #3f4147;
+  /* 层次发丝线：四列之间与两个表头之下共用。与 --line（组件边框/列表分隔）是两种语义。 */
+  --hairline: rgba(255,255,255,.065);
   --text: #f2f3f5;
   --muted: #b5bac1;
-  --faint: #80848e;
+  --faint: #a3a7af;
   --green: #23a559;
   --yellow: #f0b232;
   --red: #da373c;
@@ -42,7 +44,7 @@
   --border-soft: #1f2023;
   --border-input: #1b1c1f;
   --border-panel: #26272b;
-  --row-hover-bg: rgba(35,36,40,.35);
+  --row-hover-bg: rgba(255,255,255,.06);
   --row-active-bg: rgba(78,80,88,.56);
   --scrollbar: #4e5058;
   --danger-fg: #ff7a7e;
@@ -72,6 +74,8 @@
   --hover: #e0e1e5;
   --active: #d4d7dc;
   --line: #dcdee1;
+  /* 与暗色同一语义的层次发丝线；浅色取值由票 02 校准。 */
+  --hairline: rgba(0,0,0,.09);
   --text: #060607;
   --muted: #596162;
   --faint: #94989c;
