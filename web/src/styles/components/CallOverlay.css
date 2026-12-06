@@ -13,7 +13,8 @@
 .call-action.accept:hover { background: color-mix(in srgb, var(--success) 86%, white); }
 .call-action.reject, .call-action.hangup { background: var(--red); }
 .call-action.reject:hover, .call-action.hangup:hover { background: var(--red-hover); }
-.call-action.muted { background: var(--yellow); color: #1a1a1a; }
+/* 理由同 .call-action.accept：黄底上的前景色随主题反向，由 --on-warning 承担。 */
+.call-action.muted { background: var(--yellow); color: var(--on-warning); }
 .call-action.muted:hover { background: color-mix(in srgb, var(--yellow) 86%, white); }
 .call-overlay-block-temporary { margin-top: -2px; padding: 6px 12px; border: 0; border-radius: 6px; color: var(--muted); font-size: 13px; background: transparent; cursor: pointer; }
 .call-overlay-block-temporary:hover { color: var(--text); background: var(--hover); }
