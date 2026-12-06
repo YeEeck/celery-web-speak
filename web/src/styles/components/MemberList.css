@@ -1,4 +1,6 @@
-.member-list { min-width: 0; overflow-y: auto; background: var(--sidebar); padding: 16px 8px; }
+/* 左缘发丝线：宽屏下分隔主区与成员栏，窄屏抽屉态分隔抽屉与底下的主区。
+   成员栏收起时由 .app-shell.members-collapsed 显式撤掉，避免留下悬空的线。 */
+.member-list { min-width: 0; overflow-y: auto; border-left: 1px solid var(--hairline); background: var(--sidebar); padding: 16px 8px; }
 .member-list section + section { margin-top: 22px; }
 .member-list h3 { padding: 0 8px 6px; color: var(--muted); font-size: 10px; text-transform: uppercase; }
 .member-row { min-height: 44px; border-radius: 4px; padding: 5px 8px; display: flex; align-items: center; gap: 9px; color: var(--muted); transition: var(--t-colors); cursor: pointer; }

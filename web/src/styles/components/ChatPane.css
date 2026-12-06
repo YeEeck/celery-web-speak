@@ -1,4 +1,4 @@
-.chat-pane { min-width: 0; display: grid; grid-template-rows: 49px minmax(0, 1fr) auto; background: var(--main); }
+.chat-pane { min-width: 0; display: grid; grid-template-rows: 49px minmax(0, 1fr) auto; border-left: 1px solid var(--hairline); background: var(--main); }
 .chat-header { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--hairline); }
 .channel-title { font-size: 14px; }
 .header-divider { width: 1px; height: 22px; margin: 0 4px; background: var(--line); }
