@@ -48,8 +48,8 @@ function openMember(event: MouseEvent | KeyboardEvent, member: User) {
         <UserAvatar :name="member.displayName" :size="34" :status="'online'" :user="member" />
         <span><strong>{{ member.displayName }}</strong><small>@{{ member.username }}</small></span>
         <component :is="clientIcons[app.onlineClients[member.id] ?? 'web']" :size="14" class="client-type" :aria-label="clientLabels[app.onlineClients[member.id] ?? 'web']" />
-        <Crown v-if="member.role === 'owner'" :size="15" class="guild-role" aria-label="服务器所有者" />
-        <ShieldCheck v-else-if="member.role === 'admin'" :size="15" class="channel-role" aria-label="服务器管理员" />
+        <Crown v-if="member.role === 'owner'" :size="16" class="guild-role" aria-label="服务器所有者" />
+        <ShieldCheck v-else-if="member.role === 'admin'" :size="16" class="channel-role" aria-label="服务器管理员" />
       </div>
     </section>
     <section v-if="away.length">
@@ -58,8 +58,8 @@ function openMember(event: MouseEvent | KeyboardEvent, member: User) {
         <UserAvatar :name="member.displayName" :size="34" :status="'away'" :user="member" />
         <span><strong>{{ member.displayName }}</strong><small>@{{ member.username }}</small></span>
         <component :is="clientIcons[app.onlineClients[member.id] ?? 'web']" :size="14" class="client-type" :aria-label="clientLabels[app.onlineClients[member.id] ?? 'web']" />
-        <Crown v-if="member.role === 'owner'" :size="15" class="guild-role" aria-label="服务器所有者" />
-        <ShieldCheck v-else-if="member.role === 'admin'" :size="15" class="channel-role" aria-label="服务器管理员" />
+        <Crown v-if="member.role === 'owner'" :size="16" class="guild-role" aria-label="服务器所有者" />
+        <ShieldCheck v-else-if="member.role === 'admin'" :size="16" class="channel-role" aria-label="服务器管理员" />
       </div>
     </section>
     <section v-if="offline.length">
@@ -67,8 +67,8 @@ function openMember(event: MouseEvent | KeyboardEvent, member: User) {
       <div v-for="member in offline" :key="member.id" :class="['member-row', 'offline', { active: selectedId === member.id }]" tabindex="0" role="button" :aria-label="`查看${member.displayName}的个人信息`" @click="openMember($event, member)" @keydown.enter="openMember($event, member)">
         <UserAvatar :name="member.displayName" :size="34" :status="'offline'" :user="member" />
         <span><strong>{{ member.displayName }}</strong><small>@{{ member.username }}</small></span>
-        <Crown v-if="member.role === 'owner'" :size="15" class="guild-role" aria-label="服务器所有者" />
-        <ShieldCheck v-else-if="member.role === 'admin'" :size="15" class="channel-role" aria-label="服务器管理员" />
+        <Crown v-if="member.role === 'owner'" :size="16" class="guild-role" aria-label="服务器所有者" />
+        <ShieldCheck v-else-if="member.role === 'admin'" :size="16" class="channel-role" aria-label="服务器管理员" />
       </div>
     </section>
   </aside>

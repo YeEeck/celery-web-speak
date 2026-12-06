@@ -48,7 +48,7 @@ onMounted(() => void loadPage(1))
     <section class="changelog-panel" role="dialog" aria-modal="true" aria-labelledby="changelog-title">
       <header class="changelog-header">
         <h2 id="changelog-title">更新日志</h2>
-        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="21" /></button>
+        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="20" /></button>
       </header>
       <div class="changelog-scroll">
         <p v-if="error" class="changelog-error">{{ error }}</p>

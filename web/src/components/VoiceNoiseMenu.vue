@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
         :title="option.label"
         @click="selectOption(option.value)"
       >
-        <span class="voice-noise-radio" aria-hidden="true"><Check v-if="option.value === voice.noiseSuppressionOption" :size="13" /></span>
+        <span class="voice-noise-radio" aria-hidden="true"><Check v-if="option.value === voice.noiseSuppressionOption" :size="14" /></span>
         <span class="voice-noise-name">{{ option.label }}</span>
       </button>
     </div>

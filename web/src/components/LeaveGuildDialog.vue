@@ -51,8 +51,8 @@ onBeforeUnmount(() => {
         <footer>
           <button ref="cancelButton" class="secondary-button" type="button" :disabled="busy" @click="cancel">取消</button>
           <button class="danger-button" type="button" :disabled="busy" @click="emit('confirm')">
-            <LoaderCircle v-if="busy" :size="17" class="spin" />
-            <LogOut v-else :size="17" />
+            <LoaderCircle v-if="busy" :size="18" class="spin" />
+            <LogOut v-else :size="18" />
             {{ busy ? '正在离开' : '离开服务器' }}
           </button>
         </footer>

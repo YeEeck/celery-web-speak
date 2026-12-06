@@ -215,8 +215,8 @@ function remainingBan(member: User): string {
         </div>
         <div class="profile-card-flags">
           <span v-if="isSelf" class="profile-card-self">你</span>
-          <Crown v-else-if="member?.role === 'owner'" :size="15" class="guild-role" aria-label="服务器所有者" />
-          <ShieldCheck v-else-if="member?.role === 'admin'" :size="15" class="channel-role" aria-label="服务器管理员" />
+          <Crown v-else-if="member?.role === 'owner'" :size="16" class="guild-role" aria-label="服务器所有者" />
+          <ShieldCheck v-else-if="member?.role === 'admin'" :size="16" class="channel-role" aria-label="服务器管理员" />
         </div>
       </header>
 
@@ -269,10 +269,10 @@ function remainingBan(member: User): string {
             <div v-if="profile.voiceSecondsTotal != null"><dt>语音时长</dt><dd>{{ formatDuration(profile.voiceSecondsTotal) }}</dd></div>
           </dl>
           <div class="profile-card-badges">
-            <span v-if="member.voiceMuted" class="profile-card-pill danger"><MicOff :size="13" />语音禁言</span>
-            <span v-if="member.textMuted" class="profile-card-pill danger"><MessageSquareOff :size="13" />文字禁言</span>
-            <span v-if="member.permanentlyBanned" class="profile-card-pill danger"><Ban :size="13" />永久封禁</span>
-            <span v-else-if="member.temporaryBanUntil" class="profile-card-pill danger"><Ban :size="13" />临时封禁 · {{ remainingBan(member) }}</span>
+            <span v-if="member.voiceMuted" class="profile-card-pill danger"><MicOff :size="14" />语音禁言</span>
+            <span v-if="member.textMuted" class="profile-card-pill danger"><MessageSquareOff :size="14" />文字禁言</span>
+            <span v-if="member.permanentlyBanned" class="profile-card-pill danger"><Ban :size="14" />永久封禁</span>
+            <span v-else-if="member.temporaryBanUntil" class="profile-card-pill danger"><Ban :size="14" />临时封禁 · {{ remainingBan(member) }}</span>
           </div>
         </section>
         <section v-else class="profile-card-block">

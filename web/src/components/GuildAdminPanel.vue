@@ -39,12 +39,12 @@ function selectTab(nextTab: 'guild' | 'channel' | 'users') {
     <section class="admin-panel" role="dialog" aria-modal="true" aria-labelledby="admin-title">
       <header class="panel-header">
         <div><h2 id="admin-title">服务器管理</h2><p>{{ adminSubtitle }}</p></div>
-        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="21" /></button>
+        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="20" /></button>
       </header>
       <nav class="admin-tabs">
-        <button v-if="canSeeGuildTab" :class="{ active: tab === 'guild' }" @click="selectTab('guild')"><Settings :size="17" />服务器</button>
-        <button :class="{ active: tab === 'channel' }" @click="selectTab('channel')"><Gauge :size="17" />频道</button>
-        <button :class="{ active: tab === 'users' }" @click="selectTab('users')"><UserCog :size="17" />成员</button>
+        <button v-if="canSeeGuildTab" :class="{ active: tab === 'guild' }" @click="selectTab('guild')"><Settings :size="18" />服务器</button>
+        <button :class="{ active: tab === 'channel' }" @click="selectTab('channel')"><Gauge :size="18" />频道</button>
+        <button :class="{ active: tab === 'users' }" @click="selectTab('users')"><UserCog :size="18" />成员</button>
       </nav>
 
       <div ref="adminContent" :class="['admin-content', { contained: tab !== 'guild' }]">

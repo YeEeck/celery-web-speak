@@ -143,7 +143,7 @@ onBeforeUnmount(() => {
     </div>
   </div>
   <span v-if="block" class="profile-card-pill call-blocked-state">
-    <Ban :size="13" />
+    <Ban :size="14" />
     <span v-if="block.kind === 'temporary'">
       已屏蔽呼叫 · {{ formatCallBlockCountdown(remainingMs ?? 0) }} 后解除
     </span>

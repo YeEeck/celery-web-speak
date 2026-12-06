@@ -596,7 +596,7 @@ function roleLabel(role: string) {
   <section class="chat-pane">
     <header class="chat-header">
       <button class="icon-button mobile-only" title="频道" @click="$emit('channels')"><Menu :size="20" /></button>
-      <Hash :size="21" class="muted-icon" />
+      <Hash :size="20" class="muted-icon" />
       <h1 class="channel-title">{{ app.activeTextChannel?.name ?? '文字频道' }}</h1>
       <span class="header-divider" />
       <small :class="['socket-state', app.socketStatus]">{{ app.socketStatus === 'online' ? '实时连接正常' : app.socketStatus === 'connecting' ? '正在连接' : '连接已断开' }}</small>
@@ -626,7 +626,7 @@ function roleLabel(role: string) {
                 class="load-earlier"
                 :disabled="app.loadingEarlierMessages"
                 @click="loadEarlierMessages"
-              ><ChevronUp :size="15" />{{ app.loadingEarlierMessages ? '加载中' : '加载更早消息' }}</button>
+              ><ChevronUp :size="16" />{{ app.loadingEarlierMessages ? '加载中' : '加载更早消息' }}</button>
               <div v-else class="channel-intro">
                 <span class="intro-icon"><Hash :size="28" /></span>
                 <strong class="intro-title">{{ app.activeTextChannel?.name }}</strong>
@@ -677,7 +677,7 @@ function roleLabel(role: string) {
       </div>
       <Transition name="motion-popover">
         <button v-if="!atBottom" class="jump-to-latest" @click="scrollToLatest">
-          <ArrowDown :size="15" />{{ app.activeUnreadCount ? `${app.activeUnreadCount} 条新消息` : '回到最新消息' }}
+          <ArrowDown :size="16" />{{ app.activeUnreadCount ? `${app.activeUnreadCount} 条新消息` : '回到最新消息' }}
         </button>
       </Transition>
     </div>
@@ -726,7 +726,7 @@ function roleLabel(role: string) {
         />
         <div class="composer-actions">
           <span class="character-count" :class="{ near: content.length > 1800 }">{{ content.length }}/2000</span>
-          <button class="send-button" :disabled="!content.trim() || sending || !app.activeTextChannel" title="发送消息" @click="send"><Send :size="19" /></button>
+          <button class="send-button" :disabled="!content.trim() || sending || !app.activeTextChannel" title="发送消息" @click="send"><Send :size="20" /></button>
         </div>
       </div>
     </footer>

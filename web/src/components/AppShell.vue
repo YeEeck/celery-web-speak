@@ -665,7 +665,7 @@ function closeChangelog() {
           <GuildIcon :name="guild.name" :guild="guild" />
           <span v-if="guild.unreadCount" class="guild-unread" />
         </button>
-        <button v-if="app.isPlatformAdmin" class="guild-button add-guild" type="button" title="创建服务器" @click="openPlatformGuilds(null, true)"><Plus :size="22" /></button>
+        <button v-if="app.isPlatformAdmin" class="guild-button add-guild" type="button" title="创建服务器" @click="openPlatformGuilds(null, true)"><Plus :size="20" /></button>
       </div>
       <div class="rail-account">
         <button
@@ -676,7 +676,7 @@ function closeChangelog() {
           aria-label="用户设置"
           aria-haspopup="dialog"
           @click="openProfile(settingsTrigger)"
-        ><Settings :size="19" /></button>
+        ><Settings :size="20" /></button>
         <button
           ref="accountTrigger"
           class="account-trigger"
@@ -694,8 +694,8 @@ function closeChangelog() {
       <header class="guild-title">
         <span><strong>{{ app.activeGuild?.name ?? '尚未加入服务器' }}</strong><small v-if="!app.activeGuild">请联系服务器管理员</small></span>
         <button v-if="app.activeGuild" ref="guildActionTrigger" class="icon-button guild-actions-trigger" type="button" title="服务器操作" aria-label="服务器操作" :aria-expanded="guildActionMenu?.trigger === guildActionTrigger" @click="openHeaderGuildActions"><EllipsisVertical :size="20" /></button>
-        <button v-if="app.isPlatformAdmin && !app.activeGuild" class="icon-button mobile-only" title="平台服务器管理" @click="openPlatformGuilds(); channelsOpen = false"><ServerCog :size="19" /></button>
-        <button class="icon-button mobile-only" title="关闭" @click="channelsOpen = false"><X :size="19" /></button>
+        <button v-if="app.isPlatformAdmin && !app.activeGuild" class="icon-button mobile-only" title="平台服务器管理" @click="openPlatformGuilds(); channelsOpen = false"><ServerCog :size="20" /></button>
+        <button class="icon-button mobile-only" title="关闭" @click="channelsOpen = false"><X :size="20" /></button>
       </header>
       <div class="channel-scroll">
         <p v-if="!app.activeGuild" class="guild-empty">尚未加入任何服务器，请联系服务器管理员将你加入服务器。</p>

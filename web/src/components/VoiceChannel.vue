@@ -131,10 +131,10 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
               :aria-label="microphoneStatusLabel(participant)!"
               :title="microphoneStatusLabel(participant)!"
             >
-              <MicOff :size="15" :class="{ 'muted-icon': !participant.microphoneMuted }" />
+              <MicOff :size="16" :class="{ 'muted-icon': !participant.microphoneMuted }" />
             </span>
             <span v-if="participant.deafened" class="voice-status-icon" role="img" aria-label="耳机已静音" title="耳机已静音">
-              <VolumeX :size="15" class="muted-icon" />
+              <VolumeX :size="16" class="muted-icon" />
             </span>
             <span
               v-if="participant.backgroundAudioAvailable"
@@ -143,7 +143,7 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
               :aria-label="backgroundAudioStatusLabel(participant)"
               :title="backgroundAudioStatusLabel(participant)"
             >
-              <Music2 :size="15" />
+              <Music2 :size="16" />
             </span>
           </span>
           <span

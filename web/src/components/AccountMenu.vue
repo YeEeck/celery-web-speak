@@ -133,9 +133,9 @@ onBeforeUnmount(() => {
         <p class="account-menu-status-note">在线状态根据本机语音活动自动判断，仅用于状态显示</p>
       </section>
       <span class="account-menu-divider" role="separator" />
-      <button type="button" role="menuitem" @click="emit('settings')"><Settings :size="17" />用户设置</button>
+      <button type="button" role="menuitem" @click="emit('settings')"><Settings :size="18" />用户设置</button>
       <span class="account-menu-divider" role="separator" />
-      <button class="danger" type="button" role="menuitem" @click="emit('logout')"><LogOut :size="17" />退出登录</button>
+      <button class="danger" type="button" role="menuitem" @click="emit('logout')"><LogOut :size="18" />退出登录</button>
     </nav>
   </Teleport>
 </template>

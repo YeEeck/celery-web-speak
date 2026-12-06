@@ -229,11 +229,11 @@ function selectTab(nextTab: 'users' | 'invites') {
     <section class="admin-panel" role="dialog" aria-modal="true" aria-labelledby="admin-title">
       <header class="panel-header">
         <div><h2 id="admin-title">平台管理</h2><p>平台管理员</p></div>
-        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="21" /></button>
+        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="20" /></button>
       </header>
       <nav class="admin-tabs">
-        <button :class="{ active: tab === 'users' }" @click="selectTab('users')"><UserCog :size="17" />平台账号</button>
-        <button :class="{ active: tab === 'invites' }" @click="selectTab('invites')"><Ticket :size="17" />创建与邀请</button>
+        <button :class="{ active: tab === 'users' }" @click="selectTab('users')"><UserCog :size="18" />平台账号</button>
+        <button :class="{ active: tab === 'invites' }" @click="selectTab('invites')"><Ticket :size="18" />创建与邀请</button>
       </nav>
 
       <div ref="adminContent" :class="['admin-content', { contained: tab === 'users' }]">
@@ -269,7 +269,7 @@ function selectTab(nextTab: 'users' | 'invites') {
             <label><span>显示名称</span><input v-model.trim="newDisplayName" required maxlength="32" /></label>
             <label><span>初始密码</span><input v-model="newPassword" required type="password" minlength="10" /></label>
             <label><span>平台角色</span><select v-model="newRole"><option value="member">普通账号</option><option value="platform_admin">平台管理员</option></select></label>
-            <button class="primary-button" :disabled="busy"><UserPlus :size="17" />创建账号</button>
+            <button class="primary-button" :disabled="busy"><UserPlus :size="18" />创建账号</button>
           </form>
 
           <section class="settings-section">
@@ -278,7 +278,7 @@ function selectTab(nextTab: 'users' | 'invites') {
               <label><span>可使用次数</span><input v-model.number="inviteUses" type="number" min="1" max="1000" /></label>
               <label><span>有效天数</span><input v-model.number="inviteDays" type="number" min="1" max="365" /></label>
             </div>
-            <button class="primary-button" :disabled="busy" @click="createInvite"><Ticket :size="17" />生成邀请码</button>
+            <button class="primary-button" :disabled="busy" @click="createInvite"><Ticket :size="18" />生成邀请码</button>
             <div v-if="generatedCode" class="generated-code"><code>{{ generatedCode }}</code><button class="icon-button" title="复制新邀请码" @click="copyCode(generatedCode)"><Clipboard :size="18" /></button></div>
             <TransitionGroup :name="inviteMotionEnabled ? 'motion-list' : undefined" tag="div" class="invite-list" aria-label="邀请码列表">
               <article v-for="invite in invites" :key="invite.id" :class="['invite-row', { inactive: inviteStatus(invite) !== 'active' }]">
@@ -293,9 +293,9 @@ function selectTab(nextTab: 'users' | 'invites') {
                   <span>{{ new Date(invite.createdAt).toLocaleString('zh-CN') }} 创建</span>
                 </div>
                 <div class="invite-actions">
-                  <button v-if="invite.code" class="icon-button" title="复制邀请码" @click="copyCode(invite.code)"><Clipboard :size="17" /></button>
-                  <button v-if="!invite.revokedAt" class="icon-button" title="撤销邀请码" @click="revokeInvite(invite)"><X :size="17" /></button>
-                  <button class="icon-button danger" title="永久删除邀请码" @click="deleteInvite(invite)"><Trash2 :size="17" /></button>
+                  <button v-if="invite.code" class="icon-button" title="复制邀请码" @click="copyCode(invite.code)"><Clipboard :size="18" /></button>
+                  <button v-if="!invite.revokedAt" class="icon-button" title="撤销邀请码" @click="revokeInvite(invite)"><X :size="18" /></button>
+                  <button class="icon-button danger" title="永久删除邀请码" @click="deleteInvite(invite)"><Trash2 :size="18" /></button>
                 </div>
               </article>
               <p v-if="!loadingInvites && invites.length === 0" key="empty" class="invite-empty">暂无邀请码</p>
@@ -309,7 +309,7 @@ function selectTab(nextTab: 'users' | 'invites') {
           <section class="account-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="account-delete-title" aria-describedby="account-delete-description">
           <header>
             <div><h3 id="account-delete-title">永久删除账号？</h3><p id="account-delete-description">该操作无法恢复。账号会立即退出登录和语音，历史消息将显示为“已删除用户”。</p></div>
-            <button class="icon-button" title="关闭" :disabled="busy" @click="closeDeleteDialog"><X :size="19" /></button>
+            <button class="icon-button" title="关闭" :disabled="busy" @click="closeDeleteDialog"><X :size="20" /></button>
           </header>
           <label>
             <span>输入登录名 <code>{{ deleteTarget.username }}</code> 以确认</span>

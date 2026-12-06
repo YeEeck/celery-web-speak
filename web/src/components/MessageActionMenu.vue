@@ -95,10 +95,10 @@ onBeforeUnmount(() => {
       :aria-label="`消息操作`"
       @keydown="handleKeyDown"
     >
-      <button type="button" role="menuitem" @click="emit('copy', message)"><Clipboard :size="17" />复制文本</button>
+      <button type="button" role="menuitem" @click="emit('copy', message)"><Clipboard :size="18" />复制文本</button>
       <template v-if="canDelete">
         <span class="message-action-divider" role="separator" />
-        <button type="button" role="menuitem" class="danger" @click="emit('delete', message)"><Trash2 :size="17" />删除消息</button>
+        <button type="button" role="menuitem" class="danger" @click="emit('delete', message)"><Trash2 :size="18" />删除消息</button>
       </template>
     </nav>
   </Teleport>

@@ -372,11 +372,11 @@ onBeforeUnmount(() => {
         :disabled="voice.applicationAudioChanging"
         @click="toggleApplicationAudioPanel"
       >
-        <RefreshCw :size="17" />
+        <RefreshCw :size="18" />
       </button>
       <div v-if="voice.applicationAudioActive" class="application-audio-actions">
         <button class="icon-button" :title="voice.applicationAudioPlaying ? '暂停背景音' : '播放背景音'" :disabled="voice.applicationAudioChanging" @click="toggleApplicationAudioPlayback">
-          <Pause v-if="voice.applicationAudioPlaying" :size="17" /><Play v-else :size="17" />
+          <Pause v-if="voice.applicationAudioPlaying" :size="18" /><Play v-else :size="18" />
         </button>
         <button class="icon-button danger" title="停止共享背景音" :disabled="voice.applicationAudioChanging" @click="stopApplicationAudio"><Square :size="16" /></button>
       </div>
