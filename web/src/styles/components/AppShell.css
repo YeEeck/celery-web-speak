@@ -48,18 +48,18 @@
 .guild-title span { min-width: 0; display: grid; }
 .guild-title > span { flex: 1; }
 .guild-title strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.guild-title small { color: var(--faint); font-size: 11px; margin-top: 1px; }
+.guild-title small { color: var(--muted); font-size: 11px; margin-top: 1px; }
 .guild-actions-trigger[aria-expanded="true"] { color: var(--text); background: var(--active); }
 .channel-scroll { flex: 1; overflow-y: auto; padding: 12px 8px; }
 .guild-empty { padding: 24px 12px; color: var(--muted); line-height: 1.6; }
-.category-heading { height: 28px; display: flex; align-items: center; padding: 0 2px 0 8px; color: var(--faint); font-size: 11px; font-weight: 750; text-transform: uppercase; }
+.category-heading { height: 28px; display: flex; align-items: center; padding: 0 2px 0 8px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
 .channel-row { width: 100%; min-height: 42px; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .voice-channel-block + .voice-channel-block, .channel-scroll > .channel-row + .channel-row { margin-top: 4px; }
 .channel-row:hover { color: var(--text); background: var(--hover); }
 .channel-row.active { color: var(--text); background: var(--row-active-bg); }
 .channel-label { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .channel-label strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.channel-label small { color: var(--faint); font-size: 11px; font-weight: 500; }
+.channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }
 .channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 10px; font-weight: 750; }
 
 .voice-connection-panel { min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; background: var(--surface); border-bottom: 1px solid var(--border-input); }

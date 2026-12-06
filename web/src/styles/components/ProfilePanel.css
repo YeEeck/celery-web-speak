@@ -9,7 +9,7 @@
 .profile-audio-nav button.active { background: var(--active); color: var(--text); }
 .profile-save-row { display: flex; align-items: center; gap: 12px; }
 .profile-save-row .primary-button { min-height: 34px; padding: 0 14px; }
-.profile-hint { color: var(--faint); font-size: 11px; }
+.profile-hint { color: var(--muted); font-size: 11px; }
 .profile-device-feedback { display: flex; align-items: center; gap: 10px; }
 .profile-device-feedback .form-error { min-width: 0; flex: 1; font-size: 11px; overflow-wrap: anywhere; }
 .profile-device-feedback .secondary-button { min-height: 34px; padding: 0 12px; flex: 0 0 auto; font-size: 11px; }
@@ -52,7 +52,7 @@
 
 .profile-bio-label { gap: 7px; }
 .profile-bio-label textarea { resize: vertical; min-height: 70px; line-height: 1.45; }
-.profile-bio-count { font-size: 11px; font-weight: 600; color: var(--faint); justify-self: end; }
+.profile-bio-count { font-size: 11px; font-weight: 600; color: var(--muted); justify-self: end; }
 .profile-bio-count.near { color: var(--danger-fg); }
 
 .call-block-search { position: relative; display: flex; align-items: center; }
@@ -62,7 +62,7 @@
 .call-block-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--main); }
 .call-block-identity { min-width: 0; display: grid; }
 .call-block-identity strong { overflow: hidden; color: var(--text); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
-.call-block-identity small { color: var(--faint); font-size: 11px; }
+.call-block-identity small { color: var(--muted); font-size: 11px; }
 .call-block-state { color: var(--muted); font-size: 11px; font-weight: 650; }
 .call-block-actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 .call-block-actions .secondary-button { min-height: 30px; padding: 0 10px; font-size: 12px; }

@@ -5,11 +5,11 @@
 .changelog-card { padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--main); }
 .changelog-card-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .changelog-card-header strong { font-size: 15px; color: var(--text); }
-.changelog-card-header time { color: var(--faint); font-size: 11px; }
+.changelog-card-header time { color: var(--muted); font-size: 11px; }
 .changelog-changes { margin: 0; padding: 0 0 0 18px; display: grid; gap: 5px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .changelog-footer { padding-top: 4px; display: flex; justify-content: center; }
 .changelog-load-more { min-height: 36px; padding: 0 20px; }
-.changelog-end { color: var(--faint); font-size: 12px; }
+.changelog-end { color: var(--muted); font-size: 12px; }
 .changelog-error { color: var(--danger-fg); font-size: 13px; text-align: center; padding: 24px 0; }
 .changelog-entry-button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--main); color: var(--text); font-weight: 600; cursor: pointer; transition: var(--t-colors); }
 .changelog-entry-button:hover { background: var(--hover); border-color: var(--brand); }
