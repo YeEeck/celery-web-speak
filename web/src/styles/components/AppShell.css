@@ -86,7 +86,7 @@
 .channel-label { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .channel-label strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }
-.channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 11px; font-weight: 750; }
+.channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; }
 
 .voice-connection-panel { min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
 .voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
@@ -102,7 +102,7 @@
 .voice-connection-panel small { color: var(--muted); font-size: 11px; }
 .voice-connection-detail { min-width: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .voice-connection-location { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.voice-connection-bitrate { flex: 0 0 auto; }
+.voice-connection-bitrate { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 .voice-control-error { color: var(--danger-fg); font-size: 11px; line-height: 1.35; }
 .voice-call-deafen-notice { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--yellow); font-size: 11px; font-weight: 600; }
 .voice-call-deafen-notice small { color: var(--muted); font-size: 11px; font-weight: 400; }
