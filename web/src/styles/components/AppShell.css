@@ -75,6 +75,14 @@
    读作「行首的一个记号」而不是「行的一条边」。 */
 .channel-row.selected { color: var(--text); background: var(--row-active-bg); }
 .channel-row.selected::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: var(--brand); }
+/* 连接态（ADR-0046）：语音「我连着这儿」= 行尾的点，**不改行的底色**——
+   连接是常驻状态，整行提亮会让侧栏长期有一行比别的亮，视线被持续占用。
+   行尾的占位本来是 ChevronRight（连接后它就不再显示），点落在这里。
+   与 .selected 是两个独立可叠加的类：同一行既可以有竖条也可以有点。
+   .channel-row.connected 故意没有自己的视觉规则，别给它加 background。 */
+.channel-connection-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+/* 过渡/重连时不冒充「已连接」：与语音面板的 --connection-state 同一套语言，黄。 */
+.channel-connection-dot.pending { background: var(--yellow); }
 .channel-label { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .channel-label strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }

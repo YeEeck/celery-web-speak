@@ -103,6 +103,9 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
         <small>{{ statusLabel }}</small>
       </span>
       <ChevronRight v-if="!connected" :size="16" />
+      <!-- 连接态（ADR-0046）：行尾点。过渡/重连跟语音面板一样走黄，只有真的
+           走到 connected 才是「已连接」的绿——否则点着还没连上就先绿了。 -->
+      <span v-else :class="['channel-connection-dot', { pending: voice.status !== 'connected' }]" />
     </button>
 
     <TransitionGroup v-if="connected" name="motion-list" tag="div" class="voice-members">
