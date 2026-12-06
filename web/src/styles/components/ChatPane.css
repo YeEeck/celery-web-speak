@@ -1,5 +1,5 @@
 .chat-pane { min-width: 0; display: grid; grid-template-rows: 49px minmax(0, 1fr) auto; background: var(--main); }
-.chat-header { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--border-panel); box-shadow: 0 1px 0 rgba(0,0,0,.13); }
+.chat-header { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--hairline); }
 .channel-title { font-size: 14px; }
 .header-divider { width: 1px; height: 22px; margin: 0 4px; background: var(--line); }
 .chat-header small { color: var(--muted); }
