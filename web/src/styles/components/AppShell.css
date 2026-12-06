@@ -79,7 +79,6 @@
    过渡/重连走黄，与 rail 三态同一套色。 */
 .voice-connection-panel { --connection-state: var(--yellow); }
 .voice-connection-panel.connected { --connection-state: var(--success); }
-.voice-connection-panel.failed { --connection-state: var(--danger-fg); }
 .connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--connection-state); }
 .voice-connection-summary > span:nth-child(2) { flex: 1; min-width: 0; display: grid; }
 .voice-disconnect-button { flex: 0 0 auto; }

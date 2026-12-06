@@ -723,7 +723,7 @@ function closeChangelog() {
           <span v-if="app.channelReadStates[channel.id]?.unreadCount" class="channel-unread">{{ app.channelReadStates[channel.id].unreadCount }}</span>
         </button>
       </div>
-      <div v-if="voice.joined" :class="['voice-connection-panel', { connected: voice.status === 'connected', failed: voice.status === 'error' }]">
+      <div v-if="voice.joined" :class="['voice-connection-panel', { connected: voice.status === 'connected' }]">
         <div class="voice-connection-summary">
           <span class="connection-indicator" />
           <span>
