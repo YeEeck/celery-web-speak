@@ -4,6 +4,9 @@ body { background: var(--rail); color: var(--text); font-size: 14px; letter-spac
 :where(input, textarea, [contenteditable], a[href], [data-user-content]) { user-select: text; }
 button, input, textarea, select { font: inherit; letter-spacing: 0; }
 button { color: inherit; }
+/* 占位符：全仓唯一一条。颜色指向提亮后的弱化色（暗色 ≥4.5:1，浅色由票 02 校准），
+   显式 opacity:1 是为了抵消 Firefox 默认给占位符降透明度。 */
+::placeholder { color: var(--faint); opacity: 1; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #8b96ff; outline-offset: 2px; }
 button:disabled { cursor: not-allowed; opacity: .52; }
 h1, h2, h3, p { margin: 0; }
