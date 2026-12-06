@@ -229,6 +229,9 @@ html, body {
   color: #fff;
 }
 
+/* 浮层不加载 base.css，<small> 在这里同样落到最小档 11px，不用 UA 的 0.8333em。 */
+.participant-name small { font-size: 11px; }
+
 .participant-name {
   flex: 0 1 auto;
   min-width: 0;

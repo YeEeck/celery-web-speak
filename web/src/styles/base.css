@@ -10,6 +10,9 @@ button { color: inherit; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #8b96ff; outline-offset: 2px; }
 button:disabled { cursor: not-allowed; opacity: .52; }
 h1, h2, h3, p { margin: 0; }
+/* <small> 默认是 UA 的 0.8333em（14px 下 11.67px），不在尺度表里。
+   统一落到最小档 11px；各处 .xxx small 的显式档位仍然按选择器权重覆盖它。 */
+small { font-size: 11px; }
 
 /* 全局滚动条基线：Chromium/Safari 使用 WebKit 伪元素，Firefox 使用
    标准属性。不要在 Chromium 中同时设置非 auto 的 scrollbar-width/color，
