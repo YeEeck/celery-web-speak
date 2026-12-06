@@ -3,7 +3,8 @@
 .channel-title { font-size: 14px; }
 .header-divider { width: 1px; height: 22px; margin: 0 4px; background: var(--line); }
 .chat-header small { color: var(--muted); }
-.socket-state.online { color: var(--success); }.socket-state.connecting { color: var(--yellow); }.socket-state.offline { color: var(--danger-fg); }
+/* 「实时连接正常」是常态，不着色；过渡态黄、断开红。 */
+.socket-state.online { color: var(--muted); }.socket-state.connecting { color: var(--yellow); }.socket-state.offline { color: var(--danger-fg); }
 .member-toggle { margin-left: auto; }
 .member-toggle.active { color: var(--text); background: var(--active); }
 .message-list-wrap { position: relative; min-height: 0; }

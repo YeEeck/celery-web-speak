@@ -25,8 +25,9 @@
 .guild-button:not(.add-guild):not(.platform-manage):hover { transform: scale(1.08); }
 .guild-button.active { border-color: var(--brand); }
 .guild-button.metadata-only { opacity: .52; }
-.guild-button.add-guild { display: grid; place-items: center; color: var(--success); background: transparent; }
-.guild-button.add-guild:hover { background: var(--hover); }
+/* 「创建服务器」是动作不是状态，不占绿色；与同排的 .platform-manage 一致。 */
+.guild-button.add-guild { display: grid; place-items: center; color: var(--muted); background: transparent; }
+.guild-button.add-guild:hover { background: var(--hover); color: var(--text); }
 .guild-button.platform-manage { display: grid; place-items: center; color: var(--muted); background: transparent; transition: var(--t-colors); }
 .guild-button.platform-manage:hover { background: var(--hover); color: var(--text); }
 .guild-unread { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 37px; border: 2px solid var(--rail); border-radius: 50%; background: var(--brand); }
@@ -35,9 +36,13 @@
 .rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--rail-line, var(--active)); }
 .rail-status { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--sidebar); color: var(--faint); transition: var(--t-colors); }
 .rail-status:hover { background: var(--hover); }
-.rail-status.online { color: var(--success); }
+/* 三态一起定：正常态不显示（也就不用绿色告诉用户「一切正常」），
+   过渡态黄、断开红——只有需要用户注意时才着色。
+   用 visibility 而不是 display：.rail-status 仍是 flex 项，占位保留，rail 不会跳动。
+   元素留在 DOM 里（e2e 用 toBeAttached 断言它存在）。 */
+.rail-status.online { visibility: hidden; }
 .rail-status.connecting { color: var(--yellow); }
-.rail-status.offline { color: var(--muted); }
+.rail-status.offline { color: var(--danger-fg); }
 .rail-scroll { flex: 1 1 auto; width: 100%; min-height: 0; padding: 3px 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--rail-line, var(--active)); display: grid; place-items: center; gap: 6px; }
@@ -69,10 +74,16 @@
 
 .voice-connection-panel { min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
 .voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
-.connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+/* 连接态的语言（ADR-0046）：绿点表示「已连上」，且只在这里出现一次——
+   文字行不再跟着变绿，同一个事实只用一个信号说。
+   过渡/重连走黄，与 rail 三态同一套色。 */
+.voice-connection-panel { --connection-state: var(--yellow); }
+.voice-connection-panel.connected { --connection-state: var(--success); }
+.voice-connection-panel.failed { --connection-state: var(--danger-fg); }
+.connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--connection-state); }
 .voice-connection-summary > span:nth-child(2) { flex: 1; min-width: 0; display: grid; }
 .voice-disconnect-button { flex: 0 0 auto; }
-.voice-connection-panel strong { color: var(--success); font-size: 12px; }
+.voice-connection-panel strong { color: var(--muted); font-size: 12px; }
 .voice-connection-panel small { color: var(--muted); font-size: 10px; }
 .voice-connection-detail { min-width: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .voice-connection-location { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
