@@ -91,7 +91,7 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
 <template>
   <section class="voice-channel-block">
     <button
-      :class="['channel-row', { active: connected }]"
+      :class="['channel-row', { connected }]"
       :disabled="voice.status === 'connecting'"
       @click="joinChannel"
       @contextmenu.prevent="openContextMenu"

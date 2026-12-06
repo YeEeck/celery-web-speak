@@ -66,7 +66,7 @@
 .channel-row { width: 100%; min-height: 42px; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .voice-channel-block + .voice-channel-block, .channel-scroll > .channel-row + .channel-row { margin-top: 4px; }
 .channel-row:hover { color: var(--text); background: var(--hover); }
-.channel-row.active { color: var(--text); background: var(--row-active-bg); }
+.channel-row.selected { color: var(--text); background: var(--row-active-bg); }
 .channel-label { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .channel-label strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }

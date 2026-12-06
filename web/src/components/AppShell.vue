@@ -713,7 +713,7 @@ function closeChangelog() {
         <button
           v-for="channel in app.textChannels"
           :key="channel.id"
-          :class="['channel-row', { active: app.activeTextChannelId === channel.id }]"
+          :class="['channel-row', { selected: app.activeTextChannelId === channel.id }]"
           @click="selectTextChannel(channel.id)"
           @contextmenu.prevent="openTextChannelContextMenu(channel, $event)"
           @keydown="openTextChannelKeyboardMenu(channel, $event)"
