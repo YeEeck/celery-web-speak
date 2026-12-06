@@ -121,7 +121,6 @@
   --on-warning: #ffffff;
   /* 离线成员行文字色（同暗色语义）：侧栏上 4.83:1，与在线行（--muted 5.71）差一档。 */
   --offline-fg: #666b73;
-  --yellow: #c69520;
   --red: #c0343a;
   --red-hover: #8f262b;
   --surface: #ebedef;
@@ -140,11 +139,15 @@
   --faint-icon: #b5bac1;
   --warning-bg: #fdf6e3;
   --range-thumb-center: #ffffff;
-  --invite-active-fg: #1d8a47;
+  /* 邀请状态是成对的「前景 + 淡底」，前景压在**自己那档淡底**上，不是压在 --main 上，
+     所以按配对算对比度。旧值在配对下 active 3.62 / expired 4.03 不达 AA（exhausted 4.84 达标）。
+     active 取 #0d6631（5.84）、expired 取 #53565a（5.65）。暗色三对 5.57 / 6.00 / 5.57 本就达标，不动。
+     这三支仍不并入 --success（ADR-0046）：它们随业务状态成对出现，并进去会压掉「邀请可用」的语义。 */
+  --invite-active-fg: #0d6631;
   --invite-active-bg: #d4f0dd;
   --invite-exhausted-fg: #8a6210;
   --invite-exhausted-bg: #fdf0d0;
-  --invite-expired-fg: #6a6c70;
+  --invite-expired-fg: #53565a;
   --invite-expired-bg: #e0e1e5;
 }
 
