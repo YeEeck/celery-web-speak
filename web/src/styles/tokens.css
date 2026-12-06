@@ -69,7 +69,10 @@
   --panel: #f2f3f5;
   --elevated: #ebedef;
   --input: #ffffff;
-  --hover: #e0e1e5;
+  /* 悬停与暗色同语义：都是半透明叠加层。暗色向上叠白，浅色向下叠黑——
+     视觉方向一致（都是「浮起来 / 变亮」的相对方向），浅色下表现为变深。
+     强度按 L* 差对齐暗色：暗色 .06 白 ΔL*≈5.5，这里 .06 黑 ΔL*≈5.3。 */
+  --hover: rgba(0,0,0,.06);
   --active: #d4d7dc;
   /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
      --active 在 rail 上只有 1.14:1（ΔL*≈5），rail 变深后分隔线会糊掉；
@@ -79,9 +82,14 @@
   /* 与暗色同一语义的层次发丝线。实测：main 1.22 / 侧栏 1.22 / rail 1.22，
      与暗色 rgba(255,255,255,.065) 的 1.22 / 1.22 / 1.19 同量级——看得见但克制。 */
   --hairline: rgba(0,0,0,.09);
-  --text: #060607;
+  /* 正文不再用近纯黑 #060607（20.25:1 过冲）：取深灰 #1b1d22，
+     主区 16.86 / 侧栏 15.19 / 编辑器 14.37 / rail 13.36，全部远超 4.5:1。 */
+  --text: #1b1d22;
   --muted: #596162;
-  --faint: #94989c;
+  /* 弱化色只留给禁用态与占位符（票 01 已收敛）。
+     spec 定的 #676c75 在 --elevated 上是 4.4972（工具判 large-text-only，只是四舍五入成 4.50），
+     差 0.003 未达标；上移两格取 #676b74：白 5.34 / #f2f3f5 4.81 / #ebedef 4.55。 */
+  --faint: #676b74;
   --success: #1d8a47;
   --yellow: #c69520;
   --red: #c0343a;
@@ -93,7 +101,8 @@
   --border-soft: #e3e5e8;
   --border-input: #c4c6ca;
   --border-panel: #dcdee1;
-  --row-hover-bg: rgba(0,0,0,.04);
+  /* 与暗色一致：--row-hover-bg 与 --hover 取同一族同一个值（暗色两者都是 .06 白）。 */
+  --row-hover-bg: rgba(0,0,0,.06);
   --row-active-bg: rgba(0,0,0,.07);
   --scrollbar: #c4c6ca;
   --danger-fg: #c0343a;
