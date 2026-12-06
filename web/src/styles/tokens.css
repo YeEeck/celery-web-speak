@@ -59,9 +59,7 @@
   --tab-bar: #292a2e;
   --auth-border: #111214;
   --border-strong: #17181b;
-  --border-soft: #1f2023;
   --border-input: #1b1c1f;
-  --border-panel: #26272b;
   --row-hover-bg: rgba(255,255,255,.06);
   --row-active-bg: rgba(78,80,88,.56);
   --scrollbar: #4e5058;
@@ -127,9 +125,7 @@
   --tab-bar: #ebedef;
   --auth-border: #dcdee1;
   --border-strong: #c4c6ca;
-  --border-soft: #e3e5e8;
   --border-input: #c4c6ca;
-  --border-panel: #dcdee1;
   /* 与暗色一致：--row-hover-bg 与 --hover 取同一族同一个值（暗色两者都是 .06 白）。 */
   --row-hover-bg: rgba(0,0,0,.06);
   --row-active-bg: rgba(0,0,0,.07);
