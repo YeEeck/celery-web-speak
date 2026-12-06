@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
   max-width: calc(100vw - 32px);
   background: var(--main);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 6px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, .35);
   padding: 16px;
   display: grid;
