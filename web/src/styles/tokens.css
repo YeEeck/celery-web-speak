@@ -1,5 +1,14 @@
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  /* 字体族与回退顺序（票 08）：
+     ① font-family 是「逐字符」回退——浏览器按顺序找**第一个有该字形**的族，不是「整段文字用第一个字体」。
+     ② 所以顺序的语义是：拉丁显式族（Inter → 各平台 UI 拉丁字体）→ CJK 显式族 → 通用族（ui-sans-serif / system-ui / sans-serif）。
+     ③ CJK 显式族必须早于通用族：通用族里 CJK 由平台 UI 字体决定（Windows 看区域设置、Linux 看 fontconfig），
+        中英混排时会与拉丁字形不是同一套字重与基线，「糊」在这里。
+     ④ CJK 显式族必须晚于拉丁显式族：CJK 字体（雅黑/苹方）都带拉丁字形，放到最前面会让英文也用它们，
+        英文界面跟着变丑。先让 "Segoe UI" / -apple-system 把拉丁吃掉，它们没有 CJK 字形，中文自然继续往下落到 CJK。
+     ⑤ 显式写出 PingFang SC / Hiragino Sans GB / Microsoft YaHei / Noto Sans SC 四家，覆盖 macOS / Windows / Linux。 */
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --dur-fast: 100ms;
