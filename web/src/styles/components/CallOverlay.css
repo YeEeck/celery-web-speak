@@ -1,5 +1,5 @@
 .call-overlay-backdrop { z-index: 90; }
-.call-overlay-panel { width: min(360px, calc(100vw - 32px)); padding: 30px 24px 26px; border: 1px solid var(--border-strong); border-radius: 8px; display: grid; justify-items: center; gap: 14px; background: var(--panel); box-shadow: 0 18px 55px rgba(0,0,0,.46); }
+.call-overlay-panel { width: min(360px, calc(100vw - 32px)); padding: 30px 24px 26px; border: 1px solid var(--border-strong); border-radius: 10px; display: grid; justify-items: center; gap: 14px; background: var(--panel); box-shadow: 0 18px 55px rgba(0,0,0,.46); }
 .call-overlay-name { color: var(--text); font-size: 20px; font-weight: 750; overflow-wrap: anywhere; text-align: center; }
 .call-overlay-status { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .call-overlay-status.reconnecting { color: var(--yellow); }

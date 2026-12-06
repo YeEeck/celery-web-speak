@@ -6,7 +6,7 @@
 .account-menu-summary strong { font-size: 13px; }
 .account-menu-summary small { color: var(--muted); font-size: 11px; }
 .account-menu-summary .presence-dot { border-color: var(--elevated); }
-.account-menu button { width: 100%; min-height: 38px; padding: 0 10px; border: 0; border-radius: 4px; display: flex; align-items: center; gap: 9px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.account-menu button { width: 100%; min-height: 38px; padding: 0 10px; border: 0; border-radius: 6px; display: flex; align-items: center; gap: 9px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .account-menu button:hover, .account-menu button:focus-visible { outline: none; color: var(--text); background: var(--hover); }
 .account-menu button.active { color: var(--text); background: var(--active); }
 .account-menu button.danger { color: var(--danger-fg); }

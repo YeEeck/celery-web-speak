@@ -3,7 +3,7 @@
 
 .channel-admin-layout { height: 100%; min-height: 0; display: grid; grid-template-columns: 230px minmax(0,1fr); gap: 20px; }
 .channel-admin-list { min-height: 0; padding-right: 10px; border-right: 1px solid var(--line); overflow-y: auto; overscroll-behavior-y: contain; }
-.channel-admin-list button { width: 100%; min-height: 40px; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; gap: 9px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.channel-admin-list button { width: 100%; min-height: 40px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; gap: 9px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .channel-admin-item + .channel-admin-item { margin-top: 4px; }
 .channel-admin-list button:hover { background: var(--hover); color: var(--text); }.channel-admin-list button.active { background: var(--active); color: var(--text); }
 .channel-admin-list button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -31,4 +31,4 @@
 .member-add-form { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 6px; margin: 0 0 10px; }
 .member-add-form input { min-width: 0; padding: 8px; }
 .member-add-form .icon-button { min-height: 34px; }
-.permission-note { display: flex; align-items: center; gap: 8px; padding: 12px; color: var(--yellow) !important; background: var(--warning-bg); border-radius: 4px; }
+.permission-note { display: flex; align-items: center; gap: 8px; padding: 12px; color: var(--yellow) !important; background: var(--warning-bg); border-radius: 6px; }

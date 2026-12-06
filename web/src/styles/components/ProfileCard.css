@@ -1,4 +1,4 @@
-.profile-card { position: fixed; z-index: 75; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 10px; border: 1px solid var(--border-strong); border-radius: 8px; overflow-y: auto; visibility: hidden; background: var(--elevated); box-shadow: 0 12px 32px rgba(0,0,0,.46); }
+.profile-card { position: fixed; z-index: 75; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 10px; border: 1px solid var(--border-strong); border-radius: 10px; overflow-y: auto; visibility: hidden; background: var(--elevated); box-shadow: 0 12px 32px rgba(0,0,0,.46); }
 .profile-card.positioned { visibility: visible; }
 .profile-card-header { display: flex; align-items: center; gap: 12px; padding: 4px 4px 10px; }
 .profile-card-id { min-width: 0; flex: 1; display: grid; gap: 3px; }
@@ -34,7 +34,7 @@
 .profile-card-block-control { position: relative; }
 .profile-card-block-menu { position: absolute; left: 36px; top: -4px; z-index: 10; width: 172px; padding: 6px; border: 1px solid var(--border-strong); border-radius: 6px; display: grid; gap: 2px; background: var(--elevated); box-shadow: 0 8px 22px rgba(0,0,0,.36); }
 .profile-card-block-state { padding: 4px 6px; color: var(--muted); font-size: 11px; }
-.profile-card-block-menu button { padding: 7px 8px; border: 0; border-radius: 4px; color: var(--text); font-size: 12px; text-align: left; background: transparent; cursor: pointer; }
+.profile-card-block-menu button { padding: 7px 8px; border: 0; border-radius: 6px; color: var(--text); font-size: 12px; text-align: left; background: transparent; cursor: pointer; }
 .profile-card-block-menu button:hover:not(:disabled) { background: var(--hover); }
 .profile-card-block-menu button:disabled { opacity: .55; cursor: default; }
 .profile-card-block-menu .danger-text { color: var(--danger-fg); }

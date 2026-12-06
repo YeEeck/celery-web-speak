@@ -9,7 +9,7 @@
 .action-toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .action-toast.error { border-left-color: var(--red); }
 .action-toast.warning { border-left-color: var(--yellow); }
-.action-toast-close { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.action-toast-close { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .action-toast-close:hover { background: var(--hover); color: var(--text); }
 .poke-prompt-stack { position: fixed; z-index: 96; top: calc(max(16px, env(safe-area-inset-top)) + 52px); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
 .poke-prompt { width: max-content; max-width: calc(100vw - 32px); min-height: 38px; padding: 9px 14px; border: 1px solid var(--border-strong); border-radius: 6px; display: flex; align-items: center; background: var(--elevated); color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,.4); font-size: 13px; }
@@ -17,9 +17,9 @@
 .poke-prompt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .poke-prompt-suffix { flex: 0 0 auto; margin-left: 0.25em; }
 .guild-rail { background: var(--rail); padding: 12px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: hidden; }
-.rail-logo { width: 52px; height: 52px; border-radius: 22%; overflow: hidden; flex: 0 0 auto; transition: var(--t-colors); }
+.rail-logo { width: 52px; height: 52px; border-radius: 6px; overflow: hidden; flex: 0 0 auto; transition: var(--t-colors); }
 .rail-logo:hover { opacity: .85; }
-.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 22%; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
+.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
 .guild-icon { display: block; width: 100%; height: 100%; }
 .guild-initial { width: 100%; height: 100%; display: grid; place-items: center; background: var(--sidebar); color: var(--muted); font-size: 20px; font-weight: 750; transition: var(--t-colors); }
 .guild-button:not(.add-guild):not(.platform-manage):hover { transform: scale(1.08); }
@@ -63,7 +63,7 @@
 .channel-scroll { flex: 1; overflow-y: auto; padding: 12px 8px; }
 .guild-empty { padding: 24px 12px; color: var(--muted); line-height: 1.6; }
 .category-heading { height: 28px; display: flex; align-items: center; padding: 0 2px 0 8px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
-.channel-row { position: relative; width: 100%; min-height: 42px; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.channel-row { position: relative; width: 100%; min-height: 42px; padding: 5px 9px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .voice-channel-block + .voice-channel-block, .channel-scroll > .channel-row + .channel-row { margin-top: 4px; }
 .channel-row:hover { color: var(--text); background: var(--hover); }
 /* 选中态（ADR-0046）：导航「我在这儿」= 行左缘 3px 品牌竖条 + 常驻底色。
@@ -74,7 +74,7 @@
    伪元素不占位、不挤文字，两端按自己的 2px 圆角收口、高度收到 20px，
    读作「行首的一个记号」而不是「行的一条边」。 */
 .channel-row.selected { color: var(--text); background: var(--row-active-bg); }
-.channel-row.selected::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: var(--brand); }
+.channel-row.selected::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 6px; background: var(--brand); }
 /* 连接态（ADR-0046）：语音「我连着这儿」= 行尾的点，**不改行的底色**——
    连接是常驻状态，整行提亮会让侧栏长期有一行比别的亮，视线被持续占用。
    行尾的占位本来是 ChevronRight（连接后它就不再显示），点落在这里。
@@ -86,7 +86,7 @@
 .channel-label { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .channel-label strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }
-.channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 11px; font-weight: 750; }
+.channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 11px; font-weight: 750; }
 
 .voice-connection-panel { min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
 .voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
