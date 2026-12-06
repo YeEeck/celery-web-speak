@@ -139,7 +139,7 @@ html, body {
   background: transparent;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   color: var(--overlay-text-primary);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.4;
   overflow: hidden;
 }

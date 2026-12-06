@@ -17,10 +17,10 @@
 .load-earlier:disabled { cursor: wait; }
 .channel-intro { min-height: 205px; display: flex; flex-direction: column; justify-content: flex-end; padding: 28px 16px 18px; }
 .intro-icon { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: var(--active); margin-bottom: 12px; }
-.channel-intro .intro-title { font-size: 24px; }.channel-intro p { margin-top: 6px; color: var(--muted); }
+.channel-intro .intro-title { font-size: 20px; }.channel-intro p { margin-top: 6px; color: var(--muted); }
 /* 消息操作走右键菜单，没有恒空的第三列：网格只有头像 + 正文两列。 */
 .message-row { position: relative; display: grid; grid-template-columns: 40px minmax(0,1fr); column-gap: 12px; margin: 0 16px; padding: 6px 12px 6px 16px; border-radius: 10px; cursor: pointer; }
-.message-date-divider { display: flex; align-items: center; gap: 12px; padding: 7px 16px 3px; color: var(--muted); font-size: 10px; line-height: 16px; }
+.message-date-divider { display: flex; align-items: center; gap: 12px; padding: 7px 16px 3px; color: var(--muted); font-size: 11px; line-height: 16px; }
 .message-date-divider::before, .message-date-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }
 .message-date-divider span { flex: 0 0 auto; }
 .message-row:hover { background: var(--row-hover-bg); }
@@ -39,14 +39,14 @@
       写 80ch 会变成 713px，行长反而超出上限，且换字体就漂移。本仓样式全部用 px，保持一致。 */
 .message-body { min-width: 0; max-inline-size: 680px; }
 .message-body header { min-height: 20px; display: flex; align-items: center; gap: 7px; }
-.message-body header strong { color: var(--text); }.message-body time { color: var(--muted); font-size: 10px; }
+.message-body header strong { color: var(--text); }.message-body time { color: var(--muted); font-size: 11px; }
 .time-full { display: none; }
 .message-row:hover .time-short { display: none; }
 .message-row:hover .time-full { display: inline; }
 .message-body p { color: var(--text); line-height: 1.42; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-mention { color: var(--accent-2); font-weight: 600; cursor: pointer; user-select: text; }
 .message-mention-self { color: var(--accent-2); font-weight: 700; background: color-mix(in srgb, var(--accent-2) 22%, transparent); border-radius: 3px; }
-.role-chip { padding: 1px 5px; border-radius: 3px; font-size: 9px; color: white; background: #3f844f; }
+.role-chip { padding: 1px 5px; border-radius: 3px; font-size: 11px; color: white; background: #3f844f; }
 .role-chip.owner { background: #a55f13; }.role-chip.admin { background: #3f6fa8; }
 .jump-to-latest { position: absolute; z-index: 3; left: 50%; bottom: 12px; min-height: 34px; max-width: calc(100% - 24px); transform: translateX(-50%); border: 1px solid var(--line); border-radius: 4px; padding: 0 12px; display: flex; align-items: center; gap: 6px; background: var(--elevated); color: var(--text); cursor: pointer; box-shadow: 0 5px 16px rgba(0,0,0,.32); }
 .jump-to-latest:hover { background: var(--active); }
@@ -68,7 +68,7 @@
 .composer:focus-within textarea::-webkit-scrollbar-thumb, .composer textarea::-webkit-scrollbar-thumb:hover { background: var(--faint); }
 @supports not selector(::-webkit-scrollbar) { .composer:focus-within textarea { scrollbar-color: var(--faint) transparent; } }
 .composer-actions { min-width: 0; height: 38px; display: flex; align-items: center; justify-content: flex-end; }
-.character-count { color: var(--muted); font-size: 9px; padding: 0 8px; }.character-count.near { color: var(--yellow); }
+.character-count { color: var(--muted); font-size: 11px; padding: 0 8px; }.character-count.near { color: var(--yellow); }
 .send-button { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--accent-2); cursor: pointer; transition: var(--t-colors); }
 /* hover 只提亮前景，不写死白色：浅色主题的悬停底是浅灰，白字只有 1.34:1。
    --text 在暗色下就是 #f2f3f5（观感等同原来的 white），在浅色下是深灰。 */
@@ -76,6 +76,6 @@
 .command-feedback { margin: 5px 16px; padding: 11px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent-2); border-radius: 6px; background: color-mix(in srgb, var(--elevated) 88%, var(--accent-2)); }
 .command-feedback.error { border-left-color: var(--danger-fg); background: color-mix(in srgb, var(--elevated) 92%, var(--danger-fg)); }
 .command-feedback-header { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
-.command-feedback-private { padding: 2px 5px; border-radius: 3px; background: var(--active); color: var(--muted); font-size: 10px; }
+.command-feedback-private { padding: 2px 5px; border-radius: 3px; background: var(--active); color: var(--muted); font-size: 11px; }
 .command-feedback-title { display: block; margin-top: 6px; color: var(--text); font-size: 13px; }
 .command-feedback p { margin-top: 4px; color: var(--text); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
