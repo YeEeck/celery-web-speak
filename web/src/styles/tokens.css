@@ -37,6 +37,10 @@
   /* 绿底上的前景色。两个主题方向相反：暗色 --success 亮，要深墨；浅色 --success 暗，要白。
      写死任一边都会在另一边掉到 3:1 以下。 */
   --on-success: #17181a;
+  /* 离线成员行的文字色：比 --muted 暗/亮一档，但不借用 --faint
+     （ADR-0046：--faint 只用于禁用态与占位符，离线成员仍可点开资料，不是禁用）。
+     侧栏上 5.57:1，与在线行（--muted 7.07）差一档仍可辨。 */
+  --offline-fg: #a0a5ad;
   --yellow: #f0b232;
   --red: #da373c;
   --red-hover: #a1282c;
@@ -98,6 +102,8 @@
      --invite-active-fg（邀请业务态）不并入 --success，保持原值。 */
   --success: #167a3f;
   --on-success: #ffffff;
+  /* 离线成员行文字色（同暗色语义）：侧栏上 4.83:1，与在线行（--muted 5.71）差一档。 */
+  --offline-fg: #666b73;
   --yellow: #c69520;
   --red: #c0343a;
   --red-hover: #8f262b;
