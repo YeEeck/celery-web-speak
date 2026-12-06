@@ -18,7 +18,8 @@
 .channel-intro { min-height: 205px; display: flex; flex-direction: column; justify-content: flex-end; padding: 28px 16px 18px; }
 .intro-icon { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: var(--active); margin-bottom: 12px; }
 .channel-intro .intro-title { font-size: 24px; }.channel-intro p { margin-top: 6px; color: var(--muted); }
-.message-row { position: relative; display: grid; grid-template-columns: 40px minmax(0,1fr) 34px; column-gap: 12px; margin: 0 16px; padding: 6px 12px 6px 16px; border-radius: 10px; cursor: pointer; }
+/* 消息操作走右键菜单，没有恒空的第三列：网格只有头像 + 正文两列。 */
+.message-row { position: relative; display: grid; grid-template-columns: 40px minmax(0,1fr); column-gap: 12px; margin: 0 16px; padding: 6px 12px 6px 16px; border-radius: 10px; cursor: pointer; }
 .message-date-divider { display: flex; align-items: center; gap: 12px; padding: 7px 16px 3px; color: var(--muted); font-size: 10px; line-height: 16px; }
 .message-date-divider::before, .message-date-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }
 .message-date-divider span { flex: 0 0 auto; }
