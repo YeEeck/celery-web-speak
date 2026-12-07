@@ -39,11 +39,12 @@
    合成色反而比圆盘自己的静止色更暗（暗色 −6/−7/−9，浅色 −29/−28/−27）。
    自带不透明底的元素用 --hover-solid 替换静止底，方向重新向上。 */
 .rail-status:hover { background: var(--hover-solid); }
-/* 三态一起定：正常态不显示（也就不用绿色告诉用户「一切正常」），
-   过渡态黄、断开红——只有需要用户注意时才着色。
-   用 visibility 而不是 display：.rail-status 仍是 flex 项，占位保留，rail 不会跳动。
-   元素留在 DOM 里（e2e 用 toBeAttached 断言它存在）。 */
-.rail-status.online { visibility: hidden; }
+/* 三态一起定：正常态绿、过渡态黄、断开红（ADR-0050）。
+   正常态**常显**是有意的：这枚图标是 rail 顶部唯一「这条链路还通着」的记号，
+   藏起来会在 logo 下面空出一格，用户读到的是「图标没了」而不是「一切正常」；
+   状态图标一旦只在异常时出现，用户也永远学不会它本来在那儿。
+   绿在这里说的是「链路通着」，走既有的 --success，不新增 token、不新增色。 */
+.rail-status.online { color: var(--success); }
 .rail-status.connecting { color: var(--yellow); }
 .rail-status.offline { color: var(--danger-fg); }
 .rail-scroll { flex: 1 1 auto; width: 100%; min-height: 0; padding: 3px 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }

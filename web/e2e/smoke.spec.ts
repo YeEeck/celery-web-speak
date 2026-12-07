@@ -2017,6 +2017,15 @@ test('头像菜单集中账户操作且退出登录使用明确确认', async ({
   await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible()
 })
 
+// 业务连接状态（ADR-0050）：正常态常显为绿——它不是「一切正常」的装饰，而是 rail 顶部
+// 唯一「这条链路还通着」的记号；藏起来会在 logo 下面空出一格。
+test('业务连接状态在正常态常显', async ({ page }) => {
+  const status = page.locator('.rail-status.online')
+  await expect(status).toBeVisible()
+  await expect(status).toHaveAttribute('title', '业务连接状态')
+  await expect(status).toHaveCSS('color', 'rgb(53, 192, 110)')
+})
+
 test('服务器栏提供用户设置快捷入口并恢复触发焦点', async ({ page, isMobile }) => {
   const settingsTrigger = page.getByRole('button', { name: '用户设置', exact: true })
   const settings = page.getByRole('dialog', { name: '用户设置' })
