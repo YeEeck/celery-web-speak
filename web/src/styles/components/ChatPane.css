@@ -23,7 +23,7 @@
 .message-date-divider { display: flex; align-items: center; gap: 12px; padding: 7px 16px 3px; color: var(--muted); font-size: 11px; line-height: 16px; }
 .message-date-divider::before, .message-date-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }
 .message-date-divider span { flex: 0 0 auto; }
-.message-row:hover { background: var(--row-hover-bg); }
+.message-row:hover { background: var(--hover); }
 .message-author-avatar { padding: 0; border: 0; background: transparent; border-radius: 50%; display: inline-flex; cursor: pointer; transition: filter var(--dur-fast) var(--ease); }
 .message-author-avatar:hover { filter: brightness(1.06); }
 .message-author-name { padding: 0 1px; border: 0; background: transparent; color: var(--text); font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; border-radius: 6px; }

@@ -42,6 +42,10 @@
      取值保持改动前的实色；它与 --active 的关系与 --hover 一致：悬停永远弱于常驻底（#35373c < #404249）。 */
   --hover-solid: #35373c;
   --active: #404249;
+  /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
+     暗色沿用 --active 的值，浅色 rail 变深后 --active 只有 1.14:1，另取更深的 #bcbec3。
+     两个主题都显式定义，使用处不再回退。 */
+  --rail-line: #404249;
   --line: #3f4147;
   /* 层次发丝线：四列之间与两个表头之下共用。与 --line（组件边框/列表分隔）是两种语义。 */
   --hairline: rgba(255,255,255,.065);
@@ -66,8 +70,6 @@
   --auth-border: #111214;
   --border-strong: #17181b;
   --border-input: #1b1c1f;
-  --row-hover-bg: rgba(255,255,255,.06);
-  --row-active-bg: rgba(78,80,88,.56);
   --scrollbar: #4e5058;
   --danger-fg: #ff7a7e;
   --accent-2: #9aa4ff;
@@ -101,7 +103,7 @@
   --active: #d4d7dc;
   /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
      --active 在 rail 上只有 1.14:1（ΔL*≈5），rail 变深后分隔线会糊掉；
-     取 #bcbec3 恢复到 rail 变深之前的观感（ΔL*≈14）。暗色块不定义，回落到 --active。 */
+     取 #bcbec3 恢复到 rail 变深之前的观感（ΔL*≈14）。 */
   --rail-line: #bcbec3;
   --line: #dcdee1;
   /* 与暗色同一语义的层次发丝线。实测：main 1.22 / 侧栏 1.22 / rail 1.22，
@@ -135,9 +137,6 @@
   --auth-border: #dcdee1;
   --border-strong: #c4c6ca;
   --border-input: #c4c6ca;
-  /* 与暗色一致：--row-hover-bg 与 --hover 取同一族同一个值（暗色两者都是 .06 白）。 */
-  --row-hover-bg: rgba(0,0,0,.06);
-  --row-active-bg: rgba(0,0,0,.07);
   --scrollbar: #c4c6ca;
   --danger-fg: #c0343a;
   --accent-2: #4752c4;

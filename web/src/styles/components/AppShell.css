@@ -31,9 +31,9 @@
 .guild-button.platform-manage { display: grid; place-items: center; color: var(--muted); background: transparent; transition: var(--t-colors); }
 .guild-button.platform-manage:hover { background: var(--hover); color: var(--text); }
 .guild-unread { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 37px; border: 2px solid var(--rail); border-radius: 50%; background: var(--brand); }
-/* rail 内部分隔线：浅色 rail 变深后 --active 只有 1.14:1，改用浅色专属的 --rail-line
-   （暗色未定义该 token，回落到 --active，观感不变）。 */
-.rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--rail-line, var(--active)); }
+/* rail 内部分隔线：浅色 rail 变深后 --active 只有 1.14:1，改用 --rail-line。
+   两个主题都在 tokens.css 里显式定义（暗色的值与 --active 相同），这里不做隐式回退。 */
+.rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--rail-line); }
 .rail-status { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--sidebar); color: var(--faint); transition: var(--t-colors); }
 /* 圆盘自带 --sidebar 实底，半透明的 --hover 会把这层实底整个换掉再叠到 rail 上，
    合成色反而比圆盘自己的静止色更暗（暗色 −6/−7/−9，浅色 −29/−28/−27）。
@@ -48,7 +48,7 @@
 .rail-status.offline { color: var(--danger-fg); }
 .rail-scroll { flex: 1 1 auto; width: 100%; min-height: 0; padding: 3px 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .rail-scroll::-webkit-scrollbar { display: none; }
-.rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--rail-line, var(--active)); display: grid; place-items: center; gap: 6px; }
+.rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--rail-line); display: grid; place-items: center; gap: 6px; }
 .account-trigger { position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; cursor: pointer; }
 .account-trigger:hover .avatar { filter: brightness(1.08); }
 .account-trigger[aria-expanded="true"] .avatar { box-shadow: 0 0 0 2px var(--brand); }
@@ -76,7 +76,7 @@
      读起来是「行的一条左边框」，与「边框」那套语义撞车。
    伪元素不占位、不挤文字，两端按自己的 2px 圆角收口、高度收到 20px，
    读作「行首的一个记号」而不是「行的一条边」。 */
-.channel-row.selected { color: var(--text); background: var(--row-active-bg); }
+.channel-row.selected { color: var(--text); background: var(--active); }
 .channel-row.selected::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 6px; background: var(--brand); }
 /* 连接态（ADR-0046）：语音「我连着这儿」= 行尾的点，**不改行的底色**——
    连接是常驻状态，整行提亮会让侧栏长期有一行比别的亮，视线被持续占用。
