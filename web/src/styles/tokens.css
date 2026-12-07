@@ -110,6 +110,11 @@
   --connection-card-bg: #182623;
   --connection-card-border: #1a3028;
   --connection-card-fg: #3ddb84;
+  /* 「开关已开启」的淡底，与 --success 成对使用：前景压在**自己的淡底**上，不是压在 --surface 上。
+     配对对比度 #35c06e on #1e3a2a = 5.26:1（图标按非文本 3:1 判定）。
+     它**不并入 --active**——--active 是中性常驻底，并进去会让「开着」重新失去颜色，
+     和旁边三个中性开关混成一片。 */
+  --toggle-on-bg: #1e3a2a;
 }
 
 [data-theme="light"] {
@@ -192,6 +197,10 @@
   --connection-card-bg: #e6f4ea;
   --connection-card-border: #b7dfc4;
   --connection-card-fg: #0d6631;
+  /* 「开关已开启」的淡底（语义同暗色块同名 token）：浅色 --success 深，淡底就浅。
+     配对对比度 #167a3f on #d4f0dd = 4.45:1（非文本 ≥3:1）。
+     同样不并入 --active（理由同暗色块）。 */
+  --toggle-on-bg: #d4f0dd;
 }
 
 [data-accent="indigo"] {

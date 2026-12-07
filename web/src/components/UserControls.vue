@@ -247,7 +247,7 @@ onBeforeUnmount(() => {
     <div class="control-buttons">
       <button
         class="icon-button"
-        :class="{ active: noiseSuppressionEnabled }"
+        :class="{ 'toggle-on': noiseSuppressionEnabled }"
         :title="noiseSuppressionTitle"
         :aria-pressed="noiseSuppressionEnabled"
         :aria-expanded="noiseMenu !== null"

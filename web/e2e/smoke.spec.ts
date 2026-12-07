@@ -533,7 +533,7 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   expect(layout.modeWidth).toBeLessThan(100)
   expect(layout.modeHeight).toBe(44)
   expect(layout.modeBackgroundHeight).toBe(34)
-  expect(layout.modeBackgroundOpacity).toBe('0')
+  expect(layout.modeBackgroundOpacity).toBe('1')
   expect(layout.gap).toBeGreaterThanOrEqual(0)
   expect(layout.controlsRight).toBeGreaterThanOrEqual(7)
   expect(layout.modeUsesTextColor).toBe(true)
@@ -571,15 +571,15 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   await page.keyboard.press('Tab')
   await modeButton.focus()
   await expect(modeTooltip).toHaveCSS('visibility', 'visible')
-  await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('1')
+  await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(38, 40, 44)')
   if (!isMobile) {
     await modeButton.evaluate((element: HTMLButtonElement) => element.blur())
     await page.locator('.voice-connection-panel').hover()
     await expect(modeTooltip).toHaveCSS('visibility', 'hidden')
-    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('0')
+    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(34, 36, 41)')
     await modeButton.hover()
     await expect(modeTooltip).toHaveCSS('visibility', 'visible')
-    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('1')
+    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(38, 40, 44)')
   }
 
   if (isMobile) {
@@ -604,7 +604,7 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   expect(continuousLayout.modeWidth).toBeLessThan(100)
   expect(continuousLayout.controlsLeft).toBeCloseTo(layout.controlsLeft, 1)
   if (isMobile) {
-    await expect.poll(() => continuousButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('0')
+    await expect.poll(() => continuousButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(34, 36, 41)')
   }
   await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.voiceTransmissionMode'))).toBe('continuous')
 
@@ -618,6 +618,42 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   await page.getByTitle('断开语音', { exact: true }).click()
   await expect(page.locator('.user-controls')).toHaveCount(1)
   await expect(page.locator('.voice-connection-panel')).toHaveCount(0)
+})
+
+// 底栏形状（票 05）：降噪的「开着」有自己的绿调淡底，与另外三个中性开关可区分；
+// 共用的 .icon-button.active 保持中性（成员栏开关是它的使用者之一）。只断言计算样式与类名。
+test('降噪开关的开启态有自己的绿底', async ({ page }) => {
+  const toolbar = page.locator('.user-controls')
+  await expect(toolbar).toHaveCount(1)
+
+  // 默认的 noiseSuppressionOption 就是 rnnoise（开启态），不需要点击。
+  const noiseButton = toolbar.locator('.icon-button.toggle-on')
+  await expect(noiseButton).toHaveCount(1)
+  await expect(noiseButton).toHaveAttribute('title', /^降噪开启/)
+  await expect(noiseButton).not.toHaveClass(/\bactive\b/)
+  await expect(noiseButton).toHaveCSS('background-color', 'rgb(30, 58, 42)')
+  await expect(noiseButton).toHaveCSS('color', 'rgb(53, 192, 110)')
+  const noiseBackground = await noiseButton.evaluate((element) => getComputedStyle(element).backgroundColor)
+
+  // 共用类的底仍是 --active 的中性色（成员栏开关桌面默认开启）。
+  const memberToggle = page.locator('.member-toggle')
+  await expect(memberToggle).toHaveCount(1)
+  if (!(await memberToggle.evaluate((element) => element.classList.contains('active')))) {
+    // 移动端成员栏默认收起：点开一次让它进入 active，再读共用类的底。
+    await memberToggle.click()
+    await expect(memberToggle).toHaveClass(/\bactive\b/)
+  }
+  // 移动端是点开后才进入 active，--t-colors 的过渡要轮询到终值再读。
+  await expect.poll(() => memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(38, 40, 44)')
+  const memberBackground = await memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(memberBackground).not.toBe(noiseBackground)
+
+  // 浅色主题下绿调淡底跟着换。
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+  await expect.poll(() => noiseButton.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(212, 240, 221)')
+  await expect(noiseButton).toHaveCSS('color', 'rgb(22, 122, 63)')
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+  await expect.poll(() => noiseButton.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(30, 58, 42)')
 })
 
 // 连接卡片（票 03）：形状（内缩 / 圆角 / 1px 边框）在三态里不变，变的只有颜色；
