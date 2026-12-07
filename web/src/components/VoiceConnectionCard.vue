@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { LogOut } from '@lucide/vue'
 
+// 组件按词汇表叫「连接卡片」；根类名沿用 e2e 冻结的旧名 .voice-connection-panel。
 // 语音连接区（票 02 从 AppShell 拆出）：只负责呈现这张连接卡片，并把「断开」抛给外壳，
 // 不直接读 store。类名、DOM 层级与文案保持搬家前原样。
 // status 取值与 stores/voice-session.ts 的 VoiceStatus 一致，不做窄化，外壳可以直接透传

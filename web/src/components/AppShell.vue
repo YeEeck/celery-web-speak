@@ -20,7 +20,7 @@ import GuildIcon from './GuildIcon.vue'
 import UserControls from './UserControls.vue'
 import UserAvatar from './UserAvatar.vue'
 import VoiceChannel from './VoiceChannel.vue'
-import VoiceConnectionPanel from './VoiceConnectionPanel.vue'
+import VoiceConnectionCard from './VoiceConnectionCard.vue'
 import VoiceParticipantActionMenu from './VoiceParticipantActionMenu.vue'
 import { getUserProfile, request } from '../api'
 import { useAppStore } from '../stores/app'
@@ -724,7 +724,7 @@ function closeChangelog() {
           <span v-if="app.channelReadStates[channel.id]?.unreadCount" class="channel-unread">{{ app.channelReadStates[channel.id].unreadCount }}</span>
         </button>
       </div>
-      <VoiceConnectionPanel
+      <VoiceConnectionCard
         v-if="voice.joined"
         :connected="voice.status === 'connected'"
         :status="voice.status"
