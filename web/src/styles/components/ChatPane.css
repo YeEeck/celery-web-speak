@@ -37,7 +37,7 @@
       两者左右边界实测恒等（641/641、680/680），不会出现「左边对齐、右边不齐」。
    ④ 用 px 不用 ch：ch 是「0」的字宽（14px Inter 下 8.92px），比比例字体实际平均步进大 25%；
       写 80ch 会变成 713px，行长反而超出上限，且换字体就漂移。本仓样式全部用 px，保持一致。 */
-.message-body { min-width: 0; max-inline-size: 680px; }
+.message-body { min-width: 0; max-width: 680px; }
 .message-body header { min-height: 20px; display: flex; align-items: center; gap: 7px; }
 .message-body header strong { color: var(--text); }.message-body time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .time-full { display: none; }
