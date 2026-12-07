@@ -1,5 +1,9 @@
 .chat-pane { min-width: 0; display: grid; grid-template-rows: 49px minmax(0, 1fr) auto; border-left: 1px solid var(--hairline); background: var(--main); }
-.chat-header { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--hairline); }
+/* 表头是一层比主区略深的窄带（--header 1.10:1），而不是透明地贴在主区上。
+   两条理由：①49px 的表头和 300px 的侧栏表头并排时不至于一边有色一边没有；
+   ②滚动消息时表头下面有东西经过，一条独立的底色带比一条 1px 线更稳定地分住上下。
+   色值取自效果图，与侧栏表头（--sidebar）只差 1.02:1，接缝几乎看不见。 */
+.chat-header { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--hairline); background: var(--header); }
 .channel-title { font-size: 14px; }
 .header-divider { width: 1px; height: 22px; margin: 0 4px; background: var(--line); }
 .chat-header small { color: var(--muted); }
@@ -58,7 +62,10 @@
 .command-suggestion:hover { background: var(--hover); }.command-suggestion.active { background: var(--active); }
 .command-suggestion.mention-cap-hint { color: var(--muted); cursor: default; }
 .command-suggestion.mention-cap-hint:hover { background: transparent; }
-.composer { min-height: 84px; display: grid; grid-template-rows: auto 38px; background: var(--elevated); border-radius: 6px; padding: 2px 4px 2px 12px; }
+/* 输入框是「凹陷面」而不是「抬起的卡片」：它比主区更深（--inset 1.08:1），
+   读作嵌进页面里的一块可输入区域。用 --elevated 会把它抬高成一张浮在主区上的卡片，
+   和旁边的消息列表争注意力——输入框不该比消息更显眼。 */
+.composer { min-height: 84px; display: grid; grid-template-rows: auto 38px; background: var(--inset); border-radius: 6px; padding: 2px 4px 2px 12px; }
 .composer.disabled { opacity: .62; }
 .composer textarea { width: 100%; resize: none; overflow-y: auto; scrollbar-gutter: stable; border: 0; background: transparent; padding: 10px 0; line-height: 22px; max-height: 144px; outline: none; }
 .composer textarea::-webkit-scrollbar { width: 4px; }
