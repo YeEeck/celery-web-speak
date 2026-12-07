@@ -841,6 +841,26 @@ test('频道行是导航行：48px 高、10px 圆角、竖条仍是记号', asyn
   expect(barHeight).toBeLessThanOrEqual(22)
 })
 
+// 字重（ADR-0051）：font-synthesis 决定「字体本身没有那一档时，浏览器要不要自己加粗」。
+// 写成 none 之后，只有 regular 一档的 CJK 面上，页面上每个 <strong> 与 font-weight ≥ 600
+// 都会静默退回 regular——频道名、参与者名一起变平，与设计稿差一整档字重，而截图里看不出来
+// 「哪条规则错了」。所以这里钉两件事：合成粗体开着；参与者名与频道名同属加粗那一档。
+test('中文加粗不被字体回退吞掉：合成粗体开着，参与者名与频道名同档', async ({ page, isMobile }) => {
+  if (isMobile) {
+    await page.getByTitle('频道', { exact: true }).click()
+    await expect(page.locator('.channel-sidebar.mobile-drawer-open')).toBeVisible()
+  }
+  await setSyntheticVoiceRoomParticipants(page)
+
+  const channelName = page.locator('.voice-channel-block .channel-label strong').first()
+  const participantName = page.locator('.voice-members-preview .voice-member-name').first()
+  await expect(participantName).toHaveText('语音参与者甲')
+
+  await expect(page.locator('html')).toHaveCSS('font-synthesis', 'weight')
+  await expect(channelName).toHaveCSS('font-weight', '700')
+  await expect(participantName).toHaveCSS('font-weight', '600')
+})
+
 test('离线语音快捷控制可调音量、选择设备并直达设置', async ({ page, isMobile }) => {
   test.skip(isMobile, '快捷浮层与右键菜单仅增强桌面鼠标和键盘')
 
@@ -2400,6 +2420,32 @@ async function setSyntheticVoiceConnection(page: Page, options: {
       voice.updateConnectedChannelSettings({ id: 99_999, audioBitrateKbps: summary.audioBitrateKbps })
     }
   }, options)
+}
+
+// 未加入语音时，侧栏显示的是服务器广播的在线参与者预览行（.voice-members-preview）。
+// 直接往 app store 写一条房间，比拦截 bootstrap 再刷新页面便宜，且与真实数据同形。
+async function setSyntheticVoiceRoomParticipants(page: Page, names: string[] = ['语音参与者甲']) {
+  await page.evaluate((participantNames) => {
+    type AppStoreTestState = {
+      voiceChannels: Array<{ id: number }>
+      voiceRooms: Array<{ channelId: number; participants: Array<{ userId: number; identity: string; name: string; joinedAt: number }> }>
+    }
+    type PiniaTestState = { _s: Map<string, AppStoreTestState> }
+    type VueAppTestState = { config: { globalProperties: { $pinia?: PiniaTestState } } }
+    const root = document.querySelector('#app') as (Element & { __vue_app__?: VueAppTestState }) | null
+    const app = root?.__vue_app__?.config.globalProperties.$pinia?._s.get('app')
+    const channelId = app?.voiceChannels?.[0]?.id
+    if (!app || channelId === undefined) throw new Error('没有可加入的语音频道')
+    app.voiceRooms = [{
+      channelId,
+      participants: participantNames.map((name, index) => ({
+        userId: 900_000 + index,
+        identity: `preview-${index}`,
+        name,
+        joinedAt: Date.now(),
+      })),
+    }]
+  }, names)
 }
 
 async function setSyntheticDeviceChange(page: Page, kind: 'input' | 'output' | null, deviceId: string) {
