@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import { createGuildMember, deletePlatformUser, firstJoinedGuildID, type TestAccount } from './api-helpers'
 
 const username = process.env.E2E_USERNAME ?? 'admin'
@@ -928,5 +928,437 @@ test.describe('锚定浮层退场', () => {
       console.warn('Component inside <Transition> renders non-element root node that cannot be animated.')
     })
     await expect.poll(() => nonElementRootWarnings(consoleMessages).length).toBe(1)
+  })
+})
+
+// ── Toast 与戳一下栈（票 05）────────────────────────────────────────────────
+//
+// 两个栈原来是普通 v-for：新的一条插进来时相邻项直接跳位，消失时硬切。票 05 换成
+// <TransitionGroup name="motion-toast">——增删走 motion.css 里已写好却零引用的
+// .motion-toast-enter/leave，其余项的归位走 .motion-toast-move（FLIP），离场项先脱流再淡出。
+// 展示顺序改成最新在最上面：新的一条插进来时旧的那条才有「往下让位」这件事可做。
+//
+// 断言口径与 03/04 一致：逐帧采样计算样式，只断言外部可观察行为——位置怎么变、有没有重叠、
+// 退场期间接不接点击、过渡后是否移除；不断言动画帧序或时长数值。
+// Toast 走「频道右键菜单 → 复制频道名称」这条现成路径（smoke.spec 已覆盖它），不为测试加钩子。
+
+type ToastFrameItem = {
+  // 用例给某条打的标记；没打标记的是空串。
+  tag: string
+  top: number
+  bottom: number
+  // 退场项脱流后是 absolute，其余一直是 relative。
+  position: string
+  pointerEvents: string
+  opacity: number
+  // 正在退场：Vue 在整个过渡期间挂着 leave-active 类。
+  leaving: boolean
+}
+
+type ToastSamplerWindow = Window & {
+  __toastFrames?: ToastFrameItem[][]
+  __toastSampler?: number
+  __toastHoverMark?: number
+}
+
+// 在渲染进程里逐帧记录栈里每条 Toast 的盒子与计算样式。按 DOM 里的实际元素取，
+// 所以「被摘掉了」自然表现为这一帧里不再出现。
+async function startToastSampler(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = window as ToastSamplerWindow
+    if (state.__toastSampler !== undefined) cancelAnimationFrame(state.__toastSampler)
+    state.__toastFrames = []
+    state.__toastHoverMark = -1
+    const tick = () => {
+      state.__toastFrames!.push(Array.from(document.querySelectorAll('.action-toast')).map((element) => {
+        const box = element.getBoundingClientRect()
+        const style = getComputedStyle(element)
+        return {
+          tag: element.getAttribute('data-toast-probe') ?? '',
+          top: box.top,
+          bottom: box.bottom,
+          position: style.position,
+          pointerEvents: style.pointerEvents,
+          opacity: Number.parseFloat(style.opacity),
+          leaving: element.classList.contains('motion-toast-leave-active'),
+        }
+      }))
+      state.__toastSampler = requestAnimationFrame(tick)
+    }
+    tick()
+  })
+}
+
+async function stopToastSampler(page: Page): Promise<ToastFrameItem[][]> {
+  return page.evaluate(() => {
+    const state = window as ToastSamplerWindow
+    if (state.__toastSampler !== undefined) cancelAnimationFrame(state.__toastSampler)
+    state.__toastSampler = undefined
+    return state.__toastFrames ?? []
+  })
+}
+
+function toastTrace(frames: ToastFrameItem[][], tag: string): ToastFrameItem[] {
+  return frames.flatMap((frame) => frame.filter((item) => item.tag === tag))
+}
+
+async function tagToasts(page: Page, tags: string[]): Promise<void> {
+  await page.evaluate((values) => {
+    document.querySelectorAll('.action-toast').forEach((element, index) => {
+      const tag = values[index]
+      if (tag) element.setAttribute('data-toast-probe', tag)
+    })
+  }, tags)
+}
+
+async function readToastBoxes(page: Page): Promise<Array<{ tag: string, top: number, bottom: number }>> {
+  return page.evaluate(() => Array.from(document.querySelectorAll('.action-toast')).map((element) => {
+    const box = element.getBoundingClientRect()
+    return { tag: element.getAttribute('data-toast-probe') ?? '', top: box.top, bottom: box.bottom }
+  }))
+}
+
+// 进场跑完 = 每条的计算透明度都停在 1；位置也是这时才稳定下来（进场期间带 translateY(-8px)）。
+async function expectToastsSettled(page: Page, count: number): Promise<void> {
+  await expect(page.locator('.action-toast')).toHaveCount(count)
+  await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll('.action-toast'))
+    .map((element) => Number.parseFloat(getComputedStyle(element).opacity).toFixed(3))
+    .join(','))).toBe(Array.from({ length: count }, () => '1.000').join(','))
+}
+
+type PokeFrameItem = {
+  top: number
+  opacity: number
+  position: string
+  pointerEvents: string
+  leaving: boolean
+}
+
+type PokeSamplerWindow = Window & {
+  __pokeFrames?: PokeFrameItem[][]
+  __pokeSampler?: number
+}
+
+// 戳一下栈的逐帧采样：与 Toast 同一口径，只记盒子和计算样式。
+async function startPokeSampler(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = window as PokeSamplerWindow
+    if (state.__pokeSampler !== undefined) cancelAnimationFrame(state.__pokeSampler)
+    state.__pokeFrames = []
+    const tick = () => {
+      state.__pokeFrames!.push(Array.from(document.querySelectorAll('.poke-prompt')).map((element) => {
+        const style = getComputedStyle(element)
+        return {
+          top: element.getBoundingClientRect().top,
+          opacity: Number.parseFloat(style.opacity),
+          position: style.position,
+          pointerEvents: style.pointerEvents,
+          leaving: element.classList.contains('motion-toast-leave-active'),
+        }
+      }))
+      state.__pokeSampler = requestAnimationFrame(tick)
+    }
+    tick()
+  })
+}
+
+async function stopPokeSampler(page: Page): Promise<PokeFrameItem[][]> {
+  return page.evaluate(() => {
+    const state = window as PokeSamplerWindow
+    if (state.__pokeSampler !== undefined) cancelAnimationFrame(state.__pokeSampler)
+    state.__pokeSampler = undefined
+    return state.__pokeFrames ?? []
+  })
+}
+
+// 走键盘触发「复制频道名称」：Shift+F10 打开频道菜单后第一项已聚焦，回车即可。
+// 比鼠标路径快一个数量级（不用等浮层的稳定判定），三条 Toast 才来得及在 2 秒生命期内摆好。
+async function showCopyToast(page: Page): Promise<void> {
+  const row = page.locator('.channel-scroll > .channel-row').first()
+  await row.scrollIntoViewIfNeeded()
+  const menu = page.getByRole('menu', { name: /的频道操作/ })
+  // 上一轮那张浮层退场干净再开下一轮，否则命中的是两张菜单。
+  await expect(menu).toHaveCount(0)
+  await row.focus()
+  await page.keyboard.press('Shift+F10')
+  const copy = menu.getByRole('menuitem', { name: '复制频道名称', exact: true })
+  await expect(copy).toBeVisible()
+  await expect.poll(() => copy.evaluate((element) => element === document.activeElement)).toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(menu).toHaveCount(0)
+}
+
+test.describe('Toast 与戳一下栈', () => {
+  test.beforeEach(async ({ page }) => {
+    // 复制成功才是一次 success Toast（2 秒），退场用例的时间窗口是按它算的。
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+    await loginMotionShell(page)
+    await expect(page.locator('.action-toast')).toHaveCount(0)
+  })
+
+  test('第二条 Toast 出现时第一条被推开，而且是逐帧挪过去的（move 生效）', async ({ page, isMobile }) => {
+    test.skip(isMobile, '频道右键菜单只在桌面布局可达')
+
+    await showCopyToast(page)
+    await expectToastsSettled(page, 1)
+    await tagToasts(page, ['first'])
+    const before = (await readToastBoxes(page))[0]
+
+    await startToastSampler(page)
+    await showCopyToast(page)
+    await expect(page.locator('.action-toast')).toHaveCount(2)
+    await page.waitForTimeout(400)
+    const frames = await stopToastSampler(page)
+
+    const after = await readToastBoxes(page)
+    const moved = after.find((item) => item.tag === 'first')
+    expect(moved, '第一条应还是同一个 DOM 节点（不是重挂载）').toBeDefined()
+    // 硬验收：第二条出现后，第一条的位置必须真的变了。
+    expect(moved!.top, '第一条应被新的一条推开').toBeGreaterThan(before.top + 8)
+    // 让出的正好是一格：它自己的高度 + 栈的 8px 间距。
+    const rowHeight = before.bottom - before.top
+    expect(Math.abs(moved!.top - (before.top + rowHeight + 8)), '第一条应正好让出一格').toBeLessThanOrEqual(1)
+    const newest = after.find((item) => item.tag === '')
+    expect(newest, '新的一条应占住栈顶').toBeDefined()
+    expect(Math.abs(newest!.top - before.top), '新的一条应占住第一条原来的位置').toBeLessThanOrEqual(1)
+
+    const trace = toastTrace(frames, 'first')
+    expect(trace.length, '应采到第一条的逐帧位置').toBeGreaterThan(3)
+    const gradual = trace.filter((item) => item.top > before.top + 1 && item.top < moved!.top - 1)
+    expect(gradual.length, '第一条应逐帧挪到新位置，而不是一帧跳过去').toBeGreaterThan(0)
+  })
+
+  test('连点关闭多条 Toast：离场项脱流淡出，剩余项逐帧收拢且互不重叠', async ({ page, isMobile }) => {
+    test.skip(isMobile, '频道右键菜单只在桌面布局可达')
+
+    for (let index = 0; index < 3; index += 1) await showCopyToast(page)
+    await expectToastsSettled(page, 3)
+    await tagToasts(page, ['first', 'second', 'third'])
+    const before = await readToastBoxes(page)
+    expect(before.map((item) => item.tag)).toEqual(['first', 'second', 'third'])
+
+    await startToastSampler(page)
+    // 连点两条：先关中间那条（它下面还有一条，脱流后最容易跳位），再关剩下那条。
+    await page.locator('[data-toast-probe="second"] .action-toast-close').click()
+    await page.waitForTimeout(400)
+    await page.locator('[data-toast-probe="first"] .action-toast-close').click()
+    await page.waitForTimeout(400)
+    const frames = await stopToastSampler(page)
+
+    // 离场项：脱流 + 不接点击（motion.css 的 .motion-toast-leave-active）。
+    const leaving = frames.flatMap((frame) => frame.filter((item) => item.leaving))
+    expect(leaving.length, '关闭时应采到退场帧').toBeGreaterThan(0)
+    expect(leaving.every((item) => item.position === 'absolute'), '退场项应脱流（position: absolute）').toBe(true)
+    expect(leaving.every((item) => item.pointerEvents === 'none'), '退场项应停止接收点击').toBe(true)
+
+    // 剩余项两两不重叠：逐帧查，不只看终态。
+    const overlapping = frames.filter((frame) => {
+      const remaining = frame.filter((item) => !item.leaving)
+      for (let first = 0; first < remaining.length; first += 1) {
+        for (let second = first + 1; second < remaining.length; second += 1) {
+          if (remaining[first].bottom > remaining[second].top + 1) return true
+        }
+      }
+      return false
+    })
+    expect(overlapping.length, '剩余项在任何一帧都不应重叠').toBe(0)
+
+    // 收拢是渐进的：最旧那条从栈底一路挪到栈顶，中间必须有帧停在两者之间。
+    const third = toastTrace(frames, 'third')
+    expect(third.length).toBeGreaterThan(3)
+    const thirdStart = third[0].top
+    const thirdEnd = third[third.length - 1].top
+    expect(thirdEnd).toBeLessThan(thirdStart - 8)
+    expect(
+      third.some((item) => item.top < thirdStart - 1 && item.top > thirdEnd + 1),
+      '剩余项应逐帧收拢，而不是一帧跳到位',
+    ).toBe(true)
+
+    // 脱流项原地淡出：整段退场里它只该走 leave-to 那 8px 位移，不该跑到别处去。
+    // 这一条是 before-leave 钉位的证伪装置——不钉的话 static position 会落到栈顶，
+    // 中间那条会在淡出的同时一路滑到栈顶（实测走 46px），看起来像被吸上去。
+    for (const tag of ['first', 'second']) {
+      const trace = toastTrace(frames, tag)
+      const index = trace.findIndex((item) => item.leaving)
+      expect(index, tag + ' 应进入退场').toBeGreaterThan(0)
+      const leavingTops = trace.slice(index).map((item) => item.top)
+      const travel = Math.max(...leavingTops) - Math.min(...leavingTops)
+      expect(travel, tag + ' 退场期间应原地淡出，不该滑到别处').toBeLessThanOrEqual(12)
+    }
+
+    // 终态：只剩最旧的一条，回到栈顶；两条离场项都从 DOM 移除。
+    await expect(page.locator('.action-toast')).toHaveCount(1)
+    const after = await readToastBoxes(page)
+    expect(after[0].tag).toBe('third')
+    expect(Math.abs(after[0].top - before[0].top), '剩下的那条应收拢到栈顶').toBeLessThanOrEqual(1)
+    await expect(page.locator('[data-toast-probe="first"]')).toHaveCount(0)
+    await expect(page.locator('[data-toast-probe="second"]')).toHaveCount(0)
+  })
+
+  test('Toast 退场期间不接点击，过渡结束后才从 DOM 移除', async ({ page, isMobile }) => {
+    test.skip(isMobile, '频道右键菜单只在桌面布局可达')
+
+    await showCopyToast(page)
+    await showCopyToast(page)
+    await expectToastsSettled(page, 2)
+    await tagToasts(page, ['first', 'second'])
+    const box = await page.locator('[data-toast-probe="first"]').boundingBox()
+    if (!box) throw new Error('Toast 没有布局盒')
+
+    await startToastSampler(page)
+    await page.locator('[data-toast-probe="first"] .action-toast-close').click()
+
+    // 退场期间点它原本所在的位置：不应再命中这一条（邻近那条会往上收拢到同一片区域，不能算它）。
+    const hitDuringLeave = await page.evaluate(async ({ x, y }: { x: number, y: number }) => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      const element = document.elementFromPoint(x, y)
+      return element !== null && element.closest('[data-toast-probe="first"]') !== null
+    }, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    expect(hitDuringLeave, '退场期间点它原本的坐标不应命中这一条').toBe(false)
+
+    await page.waitForTimeout(400)
+    const frames = await stopToastSampler(page)
+    const trace = toastTrace(frames, 'first')
+    const leaving = trace.filter((item) => item.leaving)
+    expect(leaving.length, '关闭后应进入退场，元素仍在文档里').toBeGreaterThan(0)
+    expect(leaving.every((item) => item.pointerEvents === 'none'), '退场一开始就应停止接收点击').toBe(true)
+    expect(
+      leaving.some((item) => item.opacity > 0.02 && item.opacity < 0.98),
+      '退场期间应被淡到中间值，而不是硬切',
+    ).toBe(true)
+
+    const lastSeen = frames.reduce((last, frame, index) => frame.some((item) => item.tag === 'first') ? index : last, -1)
+    expect(lastSeen, '应见过这条 Toast').toBeGreaterThanOrEqual(0)
+    expect(frames.length - 1 - lastSeen, '移除后不应重新出现').toBeGreaterThan(3)
+    await expect(page.locator('[data-toast-probe="first"]')).toHaveCount(0)
+    await expect(page.locator('.action-toast')).toHaveCount(1)
+  })
+
+  test('悬停暂停计时期间不会重播一次进场', async ({ page, isMobile }) => {
+    test.skip(isMobile, '频道右键菜单只在桌面布局可达')
+
+    await startToastSampler(page)
+    await showCopyToast(page)
+    await expect(page.locator('.action-toast')).toHaveCount(1)
+    await expectToastsSettled(page, 1)
+    await tagToasts(page, ['hovered'])
+    const box = await page.locator('[data-toast-probe="hovered"]').boundingBox()
+    if (!box) throw new Error('Toast 没有布局盒')
+
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.evaluate(() => {
+      const state = window as ToastSamplerWindow
+      state.__toastHoverMark = state.__toastFrames?.length ?? 0
+    })
+    // success Toast 只活 2 秒：悬停超过 2 秒它还在这，说明计时真的被暂停了。
+    await page.waitForTimeout(2_000)
+    await expect(page.locator('[data-toast-probe="hovered"]'), '悬停期间不应被计时器收走').toHaveCount(1)
+    await page.mouse.move(10, 700)
+    await page.waitForTimeout(300)
+
+    const frames = await stopToastSampler(page)
+    const mark = await page.evaluate(() => (window as ToastSamplerWindow).__toastHoverMark ?? -1)
+
+    // 进场确实发生过：悬停之前采到过中间透明度。
+    const entering = frames.slice(0, Math.max(mark, 0)).flat().filter((item) => item.tag === '' || item.tag === 'hovered')
+    expect(
+      entering.some((item) => item.opacity > 0.02 && item.opacity < 0.98),
+      '进场应经过中间透明度',
+    ).toBe(true)
+
+    // 悬停之后：同一条（同一个 DOM 节点，标记还在）自始至终不透明，没有第二次从 0 开始的淡入。
+    const hovering = frames.slice(Math.max(mark, 0)).flat()
+    expect(hovering.length, '悬停期间应采到帧').toBeGreaterThan(10)
+    expect(hovering.every((item) => item.tag === 'hovered'), '悬停期间不应出现另一条 Toast（重挂载会丢掉标记）').toBe(true)
+    expect(Math.min(...hovering.map((item) => item.opacity)), '悬停期间不应再淡入一次').toBeGreaterThanOrEqual(0.99)
+  })
+
+  test('两个栈的退场规则都真的生效（含戳一下栈）', async ({ page, isMobile }) => {
+    test.skip(isMobile, '这两个栈只在桌面布局里长期存在')
+    // 计算样式断言：在真实的两个栈里各注入一个「退场态」探针，读它被哪条规则命中。
+    // 这条用例是脱流那条规则的证伪装置——.action-toast 自己写着 position: relative /
+    // pointer-events: auto，且组件样式表晚于 motion.css 导入，裸写 .motion-toast-leave-active
+    // 会被整条盖掉（此时这里读到 relative|auto），其余项只能在离场项被摘掉时跳一下。
+    const readings = await page.evaluate(() => {
+      const read = (stackSelector: string, itemClassName: string) => {
+        const stack = document.querySelector(stackSelector)
+        if (!stack) throw new Error('missing ' + stackSelector)
+        const probe = document.createElement('div')
+        probe.className = itemClassName + ' motion-toast-leave-active motion-toast-leave-to'
+        probe.textContent = '退场探针'
+        stack.append(probe)
+        const style = getComputedStyle(probe)
+        const reading = {
+          position: style.position,
+          pointerEvents: style.pointerEvents,
+          opacity: style.opacity,
+          transform: style.transform,
+          transitionProperty: style.transitionProperty,
+          transitionDuration: style.transitionDuration,
+        }
+        probe.remove()
+        return reading
+      }
+      return {
+        toast: read('.action-toast-stack', 'action-toast'),
+        poke: read('.poke-prompt-stack', 'poke-prompt'),
+      }
+    })
+
+    for (const [name, reading] of Object.entries(readings)) {
+      expect(reading.position, name + ' 的退场项应脱流').toBe('absolute')
+      expect(reading.pointerEvents, name + ' 的退场项应停止接收点击').toBe('none')
+      expect(Number.parseFloat(reading.opacity), name + ' 的退场终点应是透明').toBe(0)
+      expect(reading.transform, name + ' 的退场终点应带位移/缩放').not.toBe('none')
+      expect(reading.transitionProperty, name + ' 的退场应过渡 opacity 与 transform').toContain('opacity')
+      expect(reading.transitionProperty, name + ' 的退场应过渡 opacity 与 transform').toContain('transform')
+      // 退场用 exit 时长（--motion-exit-float = 120ms），不是进场的 160ms。
+      expect(reading.transitionDuration, name + ' 的退场时长应是 exit 档').toContain('0.12s')
+    }
+  })
+
+  test('戳一下提示同样有进场，被顶替时走退场', async ({ browser, isMobile }) => {
+    test.skip(isMobile, '戳一下提示栈在桌面布局上验证')
+    // 真实入口要两条在线会话，而 poke.spec 在 5174 上因 WS 握手 403 已知不稳（见票 04 报告，
+    // 本次已在干净 HEAD 上复现同样的两条红）。这里用 smoke.spec 已有的 routeWebSocket 先例，
+    // 直接推一条 poke 事件进业务通道：走的仍是真实的 handleEvent → pokePromptStore.push →
+    // TransitionGroup 这条链路，不碰产品代码、不加测试钩子。
+    // routeWebSocket 必须在页面建立连接之前装好，所以这条用例自己开一个上下文。
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await context.newPage()
+    let serverSocket: WebSocketRoute | null = null
+    try {
+      await page.routeWebSocket(/\/api\/ws\?/, (socket) => {
+        serverSocket = socket
+        socket.onMessage(() => {})
+      })
+      await loginMotionShell(page)
+      await expect.poll(() => serverSocket !== null).toBe(true)
+
+      await startPokeSampler(page)
+      await serverSocket!.send(JSON.stringify({ type: 'poke', data: { actorUserId: 1, displayName: '第一位' } }))
+      await expect(page.locator('.poke-prompt')).toHaveCount(1)
+      await expect.poll(() => page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector('.poke-prompt')!).opacity))).toBe(1)
+
+      // 同一个人再戳一次会把上一条顶掉：旧的那条走退场，新的那条走进场。
+      await serverSocket!.send(JSON.stringify({ type: 'poke', data: { actorUserId: 1, displayName: '第一位' } }))
+      await page.waitForTimeout(500)
+      const frames = await stopPokeSampler(page)
+
+      expect(
+        frames.some((frame) => frame.some((item) => item.opacity > 0.02 && item.opacity < 0.98)),
+        '戳一下提示进场应经过中间透明度，而不是同步出现',
+      ).toBe(true)
+      expect(
+        frames.some((frame) => frame.some((item) => item.leaving && item.position === 'absolute' && item.pointerEvents === 'none')),
+        '被顶替的那条应脱流、不接点击地退出',
+      ).toBe(true)
+      // 顶替完成后仍然只有一条，不会把离场实例留在 DOM 里。
+      await expect(page.locator('.poke-prompt')).toHaveCount(1)
+      await page.waitForTimeout(400)
+      await expect(page.locator('.poke-prompt')).toHaveCount(1)
+    } finally {
+      await context.close()
+    }
   })
 })

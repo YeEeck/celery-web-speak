@@ -36,6 +36,10 @@ const app = useAppStore()
 const voice = useVoiceStore()
 const toast = useToastStore()
 const pokePrompts = usePokePromptStore()
+// 展示顺序与数组顺序相反：最新的一条排在最上面，新的一条插进来时旧的才需要往下让位
+// （TransitionGroup 的 move 过渡在这时才真的有事可做）。数组本身保持「旧 → 新」，
+// 因为超出上限时淘汰的是数组里的第一条，也就是最旧的那条。
+const toastsNewestFirst = computed(() => [...toast.toasts].reverse())
 useVoiceShortcuts()
 const channelsOpen = ref(false)
 const membersOpen = ref(false)
@@ -540,6 +544,15 @@ function openProfileFromMessage(userId: number, trigger: HTMLElement | null, x: 
   openProfileCard(userId, trigger ?? (document.activeElement as HTMLElement) ?? null, x, y, null, app.activeGuildId)
 }
 
+// 离场项一脱流（motion.css 把 leave-active 改成 position: absolute）就不再归 flex 管，
+// 静态位置会落到栈顶：每条自然到期的提示都会先飞到栈顶再淡出。离开前把纵向位置钉成内联
+// top，它才在原地淡出。横向不钉——left 留 auto 时静态位置仍按 align-items: center 居中，
+// 栈宽变化也不会横跳。before-leave 在脱流之前调用，此时 offsetTop 还是布局位置。
+function pinLeavingToastTop(element: Element) {
+  const toastElement = element as HTMLElement
+  toastElement.style.top = `${toastElement.offsetTop}px`
+}
+
 async function copyChannelName(channel: Channel) {
   closeChannelActionMenu(true)
   try {
@@ -845,13 +858,15 @@ function closeChangelog() {
         />
       </Transition>
     </Teleport>
-    <div class="action-toast-stack" role="region" aria-live="polite" aria-label="操作反馈">
-      <div v-for="item in toast.toasts" :key="item.id" :class="['action-toast', 'motion-toast-static', item.type]" role="status" @mouseenter="toast.pause(item.id)" @mouseleave="toast.resume(item.id)">
+    <!-- 两个栈都走 TransitionGroup：进场插到定位点、旧的平滑让位、离场项脱流后再淡出。
+         两个栈是同一类「浮在最上层的短命提示」，所以共用 motion.css 里的 motion-toast 一组规则。 -->
+    <TransitionGroup name="motion-toast" tag="div" class="action-toast-stack" role="region" aria-live="polite" aria-label="操作反馈" @before-leave="pinLeavingToastTop">
+      <div v-for="item in toastsNewestFirst" :key="item.id" :class="['action-toast', item.type]" role="status" @mouseenter="toast.pause(item.id)" @mouseleave="toast.resume(item.id)">
         <span>{{ item.message }}</span>
         <button class="action-toast-close" type="button" title="关闭" aria-label="关闭提示" @click="toast.dismiss(item.id)"><X :size="14" /></button>
       </div>
-    </div>
-    <div class="poke-prompt-stack" role="region" aria-live="polite" aria-label="戳一下提示">
+    </TransitionGroup>
+    <TransitionGroup name="motion-toast" tag="div" class="poke-prompt-stack" role="region" aria-live="polite" aria-label="戳一下提示" @before-leave="pinLeavingToastTop">
       <div
         v-for="item in pokePrompts.prompts"
         :key="item.id"
@@ -864,7 +879,7 @@ function closeChangelog() {
           <span class="poke-prompt-suffix">戳了你一下</span>
         </span>
       </div>
-    </div>
+    </TransitionGroup>
     <Teleport to="body">
       <Transition name="motion-popover" appear>
         <AccountMenu v-if="accountMenuOpen" :trigger="accountTrigger" @close="closeAccountMenu" @settings="openProfile" @logout="openLogoutDialog" />

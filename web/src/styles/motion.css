@@ -137,6 +137,9 @@
   transform: translateX(100%);
 }
 
+/* 两个提示栈共用这一组：操作反馈（.action-toast-stack）与戳一下（.poke-prompt-stack）。
+   -enter/leave 管增删，-move 管增删之后其余项的归位（TransitionGroup 的 FLIP）；
+   leave-active 把离场项脱流，否则它占着的那一格消失时其余项会先跳一下。 */
 .motion-toast-enter-active,
 .motion-toast-leave-active,
 .motion-toast-move {
@@ -144,10 +147,18 @@
 }
 
 .motion-toast-leave-active {
-  position: absolute;
-  pointer-events: none;
   transition-duration: var(--motion-exit-float);
   transition-timing-function: var(--motion-ease-in);
+}
+
+/* 离场项脱流。这两条必须带上栈前缀才有足够特异性：.action-toast 自己写着
+   position: relative / pointer-events: auto（同 0,1,0），而 components/AppShell.css
+   晚于本文件导入——同特异性下后者胜出，裸写会被整条盖掉（票 03 的背板踩过同一个坑，
+   实测此时离场项仍占着那一格，其余项只能在它被摘掉时跳一下）。 */
+.action-toast-stack > .motion-toast-leave-active,
+.poke-prompt-stack > .motion-toast-leave-active {
+  position: absolute;
+  pointer-events: none;
 }
 
 .motion-toast-enter-from,
@@ -218,20 +229,12 @@
   from { transform: translateX(100%); }
 }
 
-@keyframes motion-toast-static-in {
-  from { opacity: 0; transform: translateY(-8px) scale(.98); }
-}
-
 .motion-scrim-static {
   animation: motion-scrim-static-in var(--motion-spatial) var(--motion-ease-out);
 }
 
 .motion-drawer-right-static > .member-list {
   animation: motion-drawer-right-static-in var(--motion-spatial) var(--motion-ease-out);
-}
-
-.motion-toast-static {
-  animation: motion-toast-static-in var(--motion-float) var(--motion-ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -288,7 +291,6 @@
 
   .motion-scrim-static,
   .motion-drawer-right-static > .member-list,
-  .motion-toast-static,
   .motion-content-in,
   :where(.form-error, .form-success, .voice-control-error, .voice-preference-feedback, .guild-delete-confirmation, .account-delete-confirm),
   .virtual-message-row.live-message .message-row {
