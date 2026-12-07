@@ -3,7 +3,7 @@
 .member-list { min-width: 0; overflow-y: auto; border-left: 1px solid var(--hairline); background: var(--inset); padding: 16px 8px; }
 .member-list section + section { margin-top: 22px; }
 .member-list h3 { padding: 0 8px 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; }
-.member-row { min-height: 44px; border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; gap: 9px; color: var(--muted); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); cursor: pointer; }
+.member-row { min-height: 44px; border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; gap: 9px; color: var(--muted); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), box-shadow var(--motion-instant) var(--motion-ease-out); cursor: pointer; }
 /* 离线行只降一档文字色，不整行降透明度——整行降透明度会连头像、角色徽记一起糊掉，
    读起来是「这个人从列表里消失了」而不是「他离线了」。单独取 --offline-fg 而不借用
    --faint：--faint 已收敛给禁用态与占位符，而离线成员仍可点开资料，不是禁用。

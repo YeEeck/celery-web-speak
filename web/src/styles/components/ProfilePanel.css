@@ -38,7 +38,9 @@
 .avatar-editor-message-row .form-error,
 .avatar-editor-message-row .form-success { font-size: 11px; }
 
-.avatar-trigger { position: relative; padding: 0; border: 0; border-radius: 50%; display: inline-flex; background: transparent; cursor: pointer; transition: filter var(--motion-instant) var(--motion-ease-out); }
+/* filter（悬停提亮）、box-shadow（键盘聚焦环）与 opacity（禁用）落在同一个元素上，
+   所以一条过渡声明把三样都盖住；缺一项就等于那一态仍然是硬切。 */
+.avatar-trigger { position: relative; padding: 0; border: 0; border-radius: 50%; display: inline-flex; background: transparent; cursor: pointer; transition: filter var(--motion-instant) var(--motion-ease-out), box-shadow var(--motion-instant) var(--motion-ease-out), opacity var(--motion-instant) var(--motion-ease-out); }
 .avatar-trigger:hover:not(:disabled) { filter: brightness(1.08); }
 .avatar-trigger:disabled { cursor: not-allowed; opacity: .62; }
 .avatar-overlay { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(0,0,0,.45); color: #fff; font-size: 12px; font-weight: 600; opacity: 0; transition: opacity var(--motion-instant) var(--motion-ease-out); pointer-events: none; }

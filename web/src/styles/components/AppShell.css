@@ -17,9 +17,9 @@
 .poke-prompt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .poke-prompt-suffix { flex: 0 0 auto; margin-left: 0.25em; }
 .guild-rail { background: var(--rail); padding: 12px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: hidden; }
-.rail-logo { width: 52px; height: 52px; border-radius: 6px; overflow: hidden; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
+.rail-logo { width: 52px; height: 52px; border-radius: 6px; overflow: hidden; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), opacity var(--motion-instant) var(--motion-ease-out); }
 .rail-logo:hover { opacity: .85; }
-.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), transform var(--motion-instant) var(--motion-ease-out); }
+.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), transform var(--motion-instant) var(--motion-ease-out), opacity var(--motion-instant) var(--motion-ease-out); }
 .guild-icon { display: block; width: 100%; height: 100%; }
 .guild-initial { width: 100%; height: 100%; display: grid; place-items: center; background: var(--sidebar); color: var(--muted); font-size: 20px; font-weight: 750; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .guild-button:not(.add-guild):not(.platform-manage):hover { transform: scale(1.08); }
@@ -51,6 +51,10 @@
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--rail-line); display: grid; place-items: center; gap: 6px; }
 .account-trigger { position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
+/* 头像的悬停提亮（A2）与「菜单开着」的品牌色描边（A3）落在 .avatar 上，
+   过渡也必须写在 .avatar 上——触发按钮自己的 transition 不会传给子元素。
+   两条状态共用这一条声明：filter 管悬停，box-shadow 管描边。 */
+.account-trigger .avatar { transition: filter var(--motion-instant) var(--motion-ease-out), box-shadow var(--motion-instant) var(--motion-ease-out); }
 .account-trigger:hover .avatar { filter: brightness(1.08); }
 .account-trigger[aria-expanded="true"] .avatar { box-shadow: 0 0 0 2px var(--brand); }
 .rail-account .presence-dot { border-color: var(--rail); }
@@ -87,7 +91,13 @@
    行高一动（min-height 与 padding 一起），竖条的上/下内缩必须跟着重算：
    48px 行留 14px 内缩 → 竖条 20px；回到 42px 行时内缩是 11px。 */
 .channel-row.selected, .channel-row.connected { color: var(--text); background: var(--active); }
-.channel-row.selected::before, .channel-row.connected::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 6px; background: var(--brand); }
+/* 竖条做成**常驻伪元素**：形状与几何自始至终不变，选中只切换 opacity。
+   为什么不把规则写在 .selected::before 上：那样伪元素凭空出现，点亮是硬切；
+   为什么不给 width/left/top/bottom 加过渡：它们会触发布局，每帧重算整行。
+   也刻意**不加 scale**——竖条只有 3×20px，缩放会改变它点亮过程中的高度，
+   那就不是「凭空出现变成渐显」，而是换了一种观感。常驻 + 只淡入，观感与原样一致。 */
+.channel-row::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 6px; background: var(--brand); opacity: 0; transition: opacity var(--motion-instant) var(--motion-ease-out); }
+.channel-row.selected::before, .channel-row.connected::before { opacity: 1; }
 /* 过渡态（连接中 / 重连中）的行尾提示：一个黄点，**不点亮整行**——「还没连上」不许冒充「已连接」。
    黄与语音连接卡片的过渡圆点是同一套语言。真的连上之后连这个点也撤掉：
    整行提亮已经把「我在里面」说完了，再挂一个绿点只是同一件事说第二遍（ADR-0049）。 */

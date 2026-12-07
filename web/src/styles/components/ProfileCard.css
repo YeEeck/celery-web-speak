@@ -21,13 +21,20 @@
 .profile-card-call-row { display: flex; padding: 8px 6px; border-top: 1px solid var(--line); }
 .profile-card-call-row .profile-card-pill { margin-left: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-.profile-card-call-button { width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 6px; display: grid; place-items: center; background: transparent; color: var(--success); cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
+.profile-card-call-button { width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 6px; display: grid; place-items: center; background: transparent; color: var(--success); cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), opacity var(--motion-instant) var(--motion-ease-out); }
 .profile-card-call-button:hover { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
 .profile-card-call-button:disabled { opacity: .45; cursor: default; }
 .profile-card-call-button:disabled:hover { background: transparent; }
 .profile-card-call-button.poke { color: var(--text); }
 .profile-card-call-button.poke:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.profile-card-call-button.poked { width: auto; min-width: 28px; padding: 0 8px; font-size: 12px; font-weight: 650; }
+/* 「戳一下」→「已戳」过去靠改 width / padding / font-size：按钮从 28px 变成 40px，
+   它右边的呼叫屏蔽按钮与整行都要跟着重排，戳完那一下整排按钮跳一格。
+   这里改成结构修复而不是加过渡——尺寸变化不该被过渡（过渡途中每帧都要重排），
+   而且这正是票 07「位移放大」的领地，本票不碰距离档位。
+   做法：按钮恒为 28×28 的固定格，文案用绝对定位的叠层压在同一格里，
+   切换时只有文字内容变，盒模型一动不动。 */
+.profile-card-call-button.poke { position: relative; }
+.profile-card-call-button.poked > span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 650; line-height: 1; white-space: nowrap; }
 .profile-card-call-button.block { color: var(--red); }
 .profile-card-call-button.block:hover { background: rgba(218,55,60,.14); color: var(--danger-fg); }
 

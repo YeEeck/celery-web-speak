@@ -65,7 +65,9 @@
 /* 输入框是「凹陷面」而不是「抬起的卡片」：它比主区更深（--inset 1.08:1），
    读作嵌进页面里的一块可输入区域。用 --elevated 会把它抬高成一张浮在主区上的卡片，
    和旁边的消息列表争注意力——输入框不该比消息更显眼。 */
-.composer { min-height: 84px; display: grid; grid-template-rows: auto 38px; background: var(--inset); border-radius: 6px; padding: 2px 4px 2px 12px; }
+.composer { min-height: 84px; display: grid; grid-template-rows: auto 38px; background: var(--inset); border-radius: 6px; padding: 2px 4px 2px 12px; transition: opacity var(--motion-float) var(--motion-ease-out); }
+/* .disabled 绑定的是「当前频道能不能说话」，切频道或权限变化时会实时翻转，
+   必须淡过去而不是啪一下——过渡写在 .composer 本体上（上面那条）。 */
 .composer.disabled { opacity: .62; }
 .composer textarea { width: 100%; resize: none; overflow-y: auto; scrollbar-gutter: stable; border: 0; background: transparent; padding: 10px 0; line-height: 22px; max-height: 144px; outline: none; }
 .composer textarea::-webkit-scrollbar { width: 4px; }

@@ -1362,3 +1362,598 @@ test.describe('Toast 与戳一下栈', () => {
     }
   })
 })
+
+// ── 悬停与状态硬切补全（票 06）──────────────────────────────────────────────
+//
+// 这张表是审计清单 A/C/D/E 四节的**逐条**落地版本（B 节由票 02 修掉，这里只复核）。
+// 每一行断言两件事，缺一不可：
+//   ① 该状态**真的改了这个属性**（对比静止态与状态态的计算值）；
+//   ② 该属性的名字出现在 transition-property 里（过渡真的盖住了它）。
+// 只断言 ② 会放过「过渡了一个没变的属性」；只断言 ① 会放过「变了但硬切」。
+// 不断言时长与曲线数值：那是票 07 的档位问题，本票只管「盖住了没有」。
+
+type CoverageMode = 'replace' | 'focus'
+
+type CoverageCase = {
+  // 审计清单里的行号 + 一句话，失败时直接读得出是哪一条。
+  name: string
+  mode?: CoverageMode
+  restingHtml: string
+  restingSelector: string
+  stateHtml?: string
+  stateSelector?: string
+  pseudo?: '::before'
+  // 该状态实际改变的属性，逐个断言：值确实变了，且 transition-property 覆盖了它。
+  properties: string[]
+  // 不允许出现在 transition-property 里的属性（本票明确不过渡布局属性）。
+  forbidden?: string[]
+}
+
+const coverageCases: CoverageCase[] = [
+  // ── A. 交互态 ────────────────────────────────────────────────────────────
+  {
+    name: 'A3 .account-trigger[aria-expanded=true] .avatar 的品牌色描边',
+    restingHtml: '<button class="account-trigger"><span class="avatar">A</span></button>',
+    restingSelector: '.avatar',
+    stateHtml: '<button class="account-trigger" aria-expanded="true"><span class="avatar">A</span></button>',
+    stateSelector: '.avatar',
+    properties: ['box-shadow'],
+  },
+  {
+    name: 'A4 .channel-row.selected 的行首竖条（常驻伪元素只淡入）',
+    restingHtml: '<button class="channel-row"></button>',
+    restingSelector: '.channel-row',
+    stateHtml: '<button class="channel-row selected"></button>',
+    stateSelector: '.channel-row',
+    pseudo: '::before',
+    properties: ['opacity'],
+    // 竖条不许靠改几何点亮：width/left/top/bottom 会触发布局，每帧重排整行。
+    forbidden: ['width', 'left', 'top', 'bottom'],
+  },
+  {
+    name: 'A5 .member-row:focus-visible 的 inset 焦点环',
+    mode: 'focus',
+    restingHtml: '<div class="member-row" tabindex="0"></div>',
+    restingSelector: '.member-row',
+    properties: ['box-shadow'],
+  },
+  {
+    name: 'A6 .avatar-trigger:focus-visible 的焦点环',
+    mode: 'focus',
+    restingHtml: '<button class="avatar-trigger"></button>',
+    restingSelector: '.avatar-trigger',
+    properties: ['box-shadow'],
+  },
+  {
+    name: 'A7 .icon-button.muted-speaking-reminder 的双层 ring',
+    restingHtml: '<button class="icon-button"></button>',
+    restingSelector: '.icon-button',
+    stateHtml: '<button class="icon-button muted-speaking-reminder"></button>',
+    stateSelector: '.icon-button',
+    properties: ['box-shadow'],
+  },
+  // ── C. 业务状态 ──────────────────────────────────────────────────────────
+  {
+    name: 'C1 .invite-row.inactive 的整行压暗',
+    restingHtml: '<div class="invite-row"></div>',
+    restingSelector: '.invite-row',
+    stateHtml: '<div class="invite-row inactive"></div>',
+    stateSelector: '.invite-row',
+    properties: ['opacity'],
+  },
+  {
+    name: 'C2 .invite-status.active 的胶囊配色',
+    restingHtml: '<span class="invite-status">可用</span>',
+    restingSelector: '.invite-status',
+    stateHtml: '<span class="invite-status active">可用</span>',
+    stateSelector: '.invite-status',
+    properties: ['color', 'background-color'],
+  },
+  {
+    name: 'C3 .voice-connection-panel.connected 的圆点光晕',
+    restingHtml: '<div class="voice-connection-panel"><span class="connection-indicator"></span></div>',
+    restingSelector: '.connection-indicator',
+    stateHtml: '<div class="voice-connection-panel connected"><span class="connection-indicator"></span></div>',
+    stateSelector: '.connection-indicator',
+    properties: ['box-shadow'],
+  },
+  {
+    name: 'C4 .composer.disabled 的整块压暗',
+    restingHtml: '<div class="composer"></div>',
+    restingSelector: '.composer',
+    stateHtml: '<div class="composer disabled"></div>',
+    stateSelector: '.composer',
+    properties: ['opacity'],
+  },
+  {
+    name: 'C6 .guild-button.metadata-only 的整枚压暗',
+    restingHtml: '<button class="guild-button"></button>',
+    restingSelector: '.guild-button',
+    stateHtml: '<button class="guild-button metadata-only"></button>',
+    stateSelector: '.guild-button',
+    properties: ['opacity'],
+  },
+  {
+    name: 'C7 .voice-member-name.speaking 的说话变色',
+    restingHtml: '<span class="voice-member-name">甲</span>',
+    restingSelector: '.voice-member-name',
+    stateHtml: '<span class="voice-member-name speaking">甲</span>',
+    stateSelector: '.voice-member-name',
+    properties: ['color'],
+  },
+  // ── D. 禁用态（6 条）─────────────────────────────────────────────────────
+  {
+    // base.css 的 button:disabled 是 0,1,1：它必须压得过组件自己的 0,1,0 简写，
+    // 否则「一处修 6 条」只是纸面说法。这里用自带简写的 .primary-button 实测。
+    name: 'D1 base.css button:disabled 的 opacity（对自带简写的按钮也生效）',
+    restingHtml: '<button class="primary-button" type="button">发送</button>',
+    restingSelector: '.primary-button',
+    stateHtml: '<button class="primary-button" type="button" disabled>发送</button>',
+    stateSelector: '.primary-button',
+    properties: ['opacity'],
+  },
+  {
+    name: 'D2 .avatar-trigger:disabled 的 opacity',
+    restingHtml: '<button class="avatar-trigger"></button>',
+    restingSelector: '.avatar-trigger',
+    stateHtml: '<button class="avatar-trigger" disabled></button>',
+    stateSelector: '.avatar-trigger',
+    properties: ['opacity'],
+  },
+  {
+    name: 'D3 .profile-card-call-button:disabled 的 opacity',
+    restingHtml: '<button class="profile-card-call-button"></button>',
+    restingSelector: '.profile-card-call-button',
+    stateHtml: '<button class="profile-card-call-button" disabled></button>',
+    stateSelector: '.profile-card-call-button',
+    properties: ['opacity'],
+  },
+  {
+    name: 'D4 .account-delete-confirm:disabled 的 opacity',
+    restingHtml: '<button class="account-delete-confirm">删除</button>',
+    restingSelector: '.account-delete-confirm',
+    stateHtml: '<button class="account-delete-confirm" disabled>删除</button>',
+    stateSelector: '.account-delete-confirm',
+    properties: ['opacity'],
+  },
+  {
+    name: 'D5 .voice-device-list button:disabled 的 opacity',
+    restingHtml: '<div class="voice-device-list"><button>麦克风</button></div>',
+    restingSelector: '.voice-device-list button',
+    stateHtml: '<div class="voice-device-list"><button disabled>麦克风</button></div>',
+    stateSelector: '.voice-device-list button',
+    properties: ['opacity'],
+  },
+  {
+    name: 'D6 .channel-action-menu button:disabled 的 opacity',
+    restingHtml: '<div class="channel-action-menu"><button>复制</button></div>',
+    restingSelector: '.channel-action-menu button',
+    stateHtml: '<div class="channel-action-menu"><button disabled>复制</button></div>',
+    stateSelector: '.channel-action-menu button',
+    // 这一条同时改 color（--muted → --faint），所以颜色也在覆盖范围内。
+    properties: ['opacity', 'color'],
+  },
+  // ── E. 微态 ──────────────────────────────────────────────────────────────
+  {
+    name: 'E1 .quality-bars i.lit 的信号格底色',
+    restingHtml: '<span class="quality-bars"><i></i></span>',
+    restingSelector: '.quality-bars i',
+    stateHtml: '<span class="quality-bars"><i class="lit"></i></span>',
+    stateSelector: '.quality-bars i',
+    properties: ['background-color'],
+  },
+  {
+    name: 'E2 .background-audio-status(.inactive) 的颜色',
+    restingHtml: '<span class="background-audio-status"></span>',
+    restingSelector: '.background-audio-status',
+    stateHtml: '<span class="background-audio-status inactive"></span>',
+    stateSelector: '.background-audio-status',
+    properties: ['color'],
+  },
+]
+
+type CoverageReading = {
+  transitionProperty: string
+  // 每个属性的「静止态值 → 状态态值」。
+  changes: Array<{ property: string, resting: string, state: string }>
+}
+
+// 探针是普通 DOM，不碰产品代码，也不需要登录——样式表在登录页就已就位。
+// 分四步：插桩 → 等一拍 → 读并摘掉。
+// 为什么必须等一拍：有几条规则带进场动画（motion.css 的 motion-content-in，
+// 其中就有 .account-delete-confirm），它在第一帧的 opacity 正是 0；
+// 不等就会把「动画的起点」当成「静止态的值」，断言随即失真。
+// 焦点态多一步：applyFocus 在读完成静止态之后才聚焦，否则两边读到同一个值。
+async function mountCoverage(page: Page, testCase: CoverageCase): Promise<void> {
+  await page.evaluate((testCase) => {
+    const mount = (html: string, id: string): void => {
+      const host = document.createElement('div')
+      host.id = id
+      // 放在视口内：键盘聚焦与 :focus-visible 都需要元素真的可聚焦、可命中。
+      host.style.cssText = 'position: fixed; left: 8px; top: 8px; z-index: 9999; background: transparent'
+      host.innerHTML = html
+      document.body.append(host)
+    }
+    mount(testCase.restingHtml, 'coverage-resting')
+    // 焦点态只有一份 DOM：静止态与焦点态是同一个元素，靠 applyFocus 在中途切换，
+    // 所以这一档不能同时挂两份（挂两份时先读的那份会永远停在焦点态）。
+    const stateHostId = testCase.mode === 'focus' ? 'coverage-resting' : 'coverage-state'
+    if (stateHostId === 'coverage-state') mount(testCase.stateHtml ?? testCase.restingHtml, 'coverage-state')
+  }, testCase)
+  // 等过 --motion-instant（100ms）：进场动画跑完、过渡也落在终值上。
+  await page.waitForTimeout(300)
+}
+
+// 焦点态专用：在读完成静止态之后才聚焦，否则静止态读到的是焦点态的值
+// （第一版就是这个顺序，两条 focus-visible 用例因此报「两边一样」）。
+async function applyFocus(page: Page, testCase: CoverageCase): Promise<void> {
+  await page.evaluate((testCase) => {
+    const element = document.querySelector('#coverage-resting ' + testCase.restingSelector) as HTMLElement | null
+    if (!element) throw new Error('探针里找不到 ' + testCase.restingSelector)
+    // focusVisible 选项是 Chromium 提供的：脚本聚焦也能拿到 :focus-visible，
+    // 不必模拟键盘 Tab（也不会被「上一次是鼠标点击」污染）。
+    element.focus({ focusVisible: true })
+  }, testCase)
+  await page.waitForTimeout(300)
+}
+
+async function readResting(page: Page, testCase: CoverageCase): Promise<Record<string, string>> {
+  return page.evaluate((testCase) => {
+    const host = document.querySelector('#coverage-resting')
+    if (!host) throw new Error('静止态探针不存在')
+    const element = host.querySelector(testCase.restingSelector)
+    if (!element) throw new Error('探针里找不到 ' + testCase.restingSelector)
+    const style = getComputedStyle(element, testCase.pseudo ?? null)
+    const values: Record<string, string> = {}
+    for (const property of testCase.properties) values[property] = style.getPropertyValue(property)
+    return values
+  }, testCase)
+}
+
+async function readCoverage(
+  page: Page,
+  testCase: CoverageCase,
+  restingValues: Record<string, string>,
+): Promise<CoverageReading> {
+  return page.evaluate(({ testCase, restingValues }) => {
+    const splitTopLevel = (value: string): string[] => {
+      const parts: string[] = []
+      let depth = 0
+      let current = ''
+      for (const character of value) {
+        if (character === '(') depth += 1
+        if (character === ')') depth -= 1
+        if (character === ',' && depth === 0) {
+          parts.push(current.trim())
+          current = ''
+          continue
+        }
+        current += character
+      }
+      if (current.trim()) parts.push(current.trim())
+      return parts
+    }
+
+    const read = (hostId: string, selector: string, pseudo?: string): CSSStyleDeclaration => {
+      const host = document.querySelector(hostId)
+      if (!host) throw new Error('探针 ' + hostId + ' 不存在')
+      const element = host.querySelector(selector)
+      if (!element) throw new Error('探针里找不到 ' + selector)
+      return getComputedStyle(element, pseudo ?? null)
+    }
+
+    // 焦点态只有一份 DOM：静止态已在 applyFocus 之前由 readResting 读走，
+    // 这里读到的就是聚焦之后的值。
+    const stateHostId = testCase.mode === 'focus' ? '#coverage-resting' : '#coverage-state'
+    const stateSelector = testCase.mode === 'focus'
+      ? testCase.restingSelector
+      : (testCase.stateSelector ?? testCase.restingSelector)
+    const stateStyle = read(stateHostId, stateSelector, testCase.pseudo)
+
+    // 取值必须在摘掉探针之前完成：CSSStyleDeclaration 是活动的，元素离开文档后
+    // 每个属性都会读回空串（第一版就是这么把自己坑红的）。
+    const reading: CoverageReading = {
+      transitionProperty: splitTopLevel(stateStyle.transitionProperty).join(', '),
+      changes: testCase.properties.map((property) => ({
+        property,
+        resting: restingValues[property],
+        state: stateStyle.getPropertyValue(property),
+      })),
+    }
+    document.querySelectorAll('#coverage-resting, #coverage-state').forEach((host) => host.remove())
+    return reading
+  }, { testCase, restingValues })
+}
+
+test.describe('悬停与状态硬切补全（票 06）', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .not.toBe('rgba(0, 0, 0, 0)')
+  })
+
+  for (const testCase of coverageCases) {
+    test(testCase.name + ' 的变化属性在 transition-property 里', async ({ page }) => {
+      await mountCoverage(page, testCase)
+      // 先读静止态，再切到状态态/聚焦——顺序反了会把状态值当成静止态（实测两边一样）。
+      const restingValues = await readResting(page, testCase)
+      if (testCase.mode === 'focus') await applyFocus(page, testCase)
+      const reading = await readCoverage(page, testCase, restingValues)
+
+      expect(reading.transitionProperty, testCase.name + ' 不应写 transition-property: all').not.toContain('all')
+      for (const change of reading.changes) {
+        // ① 这个状态真的改了这个属性——否则「覆盖」是空的。
+        expect(
+          change.state,
+          testCase.name + ' 应真的改变 ' + change.property + '，实测两边都是 ' + change.resting,
+        ).not.toBe(change.resting)
+        // ② 过渡盖住了它。
+        expect(
+          reading.transitionProperty,
+          testCase.name + ' 的 transition-property 应包含 ' + change.property + '，实测为 ' + reading.transitionProperty,
+        ).toContain(change.property)
+      }
+      for (const property of testCase.forbidden ?? []) {
+        expect(
+          reading.transitionProperty,
+          testCase.name + ' 不应过渡 ' + property + '（会触发布局）',
+        ).not.toContain(property)
+      }
+    })
+  }
+
+  // A1 与 A2 是悬停态：:hover 不能被「注入一个类」模拟，必须真的把指针移上去。
+  // 探针摆在视口内，用 hover 触发真实悬停，再读计算样式。
+  test('A1 .rail-logo:hover 的 opacity 与 A2 .account-trigger:hover .avatar 的 filter 都走过渡', async ({ page }) => {
+    await page.evaluate(() => {
+      const host = document.createElement('div')
+      host.id = 'hover-probe'
+      // .rail-logo 是 <span>，只有作为 flex 项时才拿到 52×52（真实页面里它在 .guild-rail 里）。
+      // 探针容器照抄这个上下文，否则 span 保持 display:inline，盒子是 0×0、hover 打不中。
+      host.style.cssText = 'position: fixed; left: 8px; top: 8px; z-index: 9999; display: flex; align-items: center; gap: 8px'
+      host.innerHTML = [
+        '<span class="rail-logo" id="probe-logo"></span>',
+        '<button class="account-trigger" id="probe-account"><span class="avatar">A</span></button>',
+      ].join('')
+      document.body.append(host)
+    })
+
+    const read = (selector: string, property: string) => page.evaluate(
+      ({ selector, property }) => {
+        const element = document.querySelector(selector)
+        if (!element) throw new Error('missing ' + selector)
+        return getComputedStyle(element).getPropertyValue(property)
+      },
+      { selector, property },
+    )
+
+    // 静止态：指针停在角落，没有任何悬停。
+    await page.mouse.move(1400, 880)
+    const logoResting = await read('#probe-logo', 'opacity')
+    const avatarResting = await read('#probe-account .avatar', 'filter')
+
+    await page.locator('#probe-logo').hover()
+    await page.locator('#probe-account').hover()
+    const logoHovered = await read('#probe-logo', 'opacity')
+    const avatarHovered = await read('#probe-account .avatar', 'filter')
+
+    // ① 悬停真的改了这两个属性。
+    expect(logoHovered, '悬停应压暗 logo').not.toBe(logoResting)
+    expect(avatarHovered, '悬停应提亮头像').not.toBe(avatarResting)
+
+    // ② 过渡盖住了它们——filter 写在子元素 .avatar 上，不是触发按钮上。
+    const logoTransition = await read('#probe-logo', 'transition-property')
+    const avatarTransition = await read('#probe-account .avatar', 'transition-property')
+    expect(logoTransition, 'logo 的过渡应包含 opacity，实测 ' + logoTransition).toContain('opacity')
+    expect(avatarTransition, '头像的过渡应包含 filter，实测 ' + avatarTransition).toContain('filter')
+    // A3 的描边与 A2 的滤镜共用 .avatar 这一条过渡声明。
+    expect(avatarTransition, '头像的过渡应包含 box-shadow（A3 共用同一元素），实测 ' + avatarTransition).toContain('box-shadow')
+
+    await page.evaluate(() => document.querySelector('#hover-probe')?.remove())
+  })
+
+  // B 节复核：票 02 的修复是「按压值走 :where(...)，过渡声明落在各组件的简写里」。
+  // 本票往若干组件里加了新的 transition 简写，任何一个漏掉 scale 都会把按压弹簧重置掉。
+  test('B 复核：九枚按压按钮都仍然过渡 scale', async ({ page }) => {
+    // pressableSelectors 里带的是 CSS 选择器（'.primary-button'），注入 DOM 时要去掉前导点，
+    // 否则 className 会变成 '.primary-button' 这个不存在的类，读到的是初始值 all。
+    const readings = await page.evaluate((selectors: readonly string[]) => selectors.map((selector) => {
+      const className = selector.replace(/^\./, '')
+      const host = document.createElement('div')
+      host.style.cssText = 'position: fixed; left: -9999px; top: 0'
+      const button = document.createElement('button')
+      button.className = className
+      button.textContent = 'probe'
+      host.append(button)
+      document.body.append(host)
+      const transitionProperty = getComputedStyle(button).transitionProperty
+      host.remove()
+      return { className, transitionProperty }
+    }), pressableSelectors)
+
+    for (const reading of readings) {
+      expect(
+        reading.transitionProperty,
+        '.' + reading.className + ' 的过渡应仍包含 scale（本票新增的简写不能把它整组重置）',
+      ).toContain('scale')
+    }
+
+    // 本票给 .icon-button.muted-speaking-reminder 新写了一条 0,2,0 的简写：它压过 .icon-button，
+    // 如果漏写 scale，这枚按钮的按压反馈会静默失效。单列一条钉住。
+    const reminder = await page.evaluate(() => {
+      const host = document.createElement('div')
+      host.style.cssText = 'position: fixed; left: -9999px; top: 0'
+      host.innerHTML = '<button class="icon-button muted-speaking-reminder"></button>'
+      document.body.append(host)
+      const style = getComputedStyle(host.querySelector('button') as Element)
+      const reading = {
+        transitionProperty: style.transitionProperty,
+        transitionTimingFunction: style.transitionTimingFunction,
+      }
+      host.remove()
+      return reading
+    })
+    expect(reminder.transitionProperty, '静音提醒按钮的过渡应仍包含 scale').toContain('scale')
+    expect(reminder.transitionTimingFunction, '静音提醒按钮的 scale 仍应走弹簧曲线').toContain('linear(')
+  })
+
+  // A4 的几何钉：竖条从「凭空出现」改成「常驻 + 淡入」，观感必须与原来一致——
+  // 位置与宽度一个像素都不许动，否则就不是补过渡，而是改了设计。
+  test('A4 频道竖条的几何与行盒在选中前后完全一致', async ({ page }) => {
+    const geometry = await page.evaluate(() => {
+      const host = document.createElement('div')
+      host.style.cssText = 'position: fixed; left: 8px; top: 8px; width: 283px; z-index: 9999'
+      host.innerHTML = '<button class="channel-row"></button><button class="channel-row selected"></button>'
+      document.body.append(host)
+
+      const read = (element: Element) => {
+        const box = element.getBoundingClientRect()
+        const bar = getComputedStyle(element, '::before')
+        return {
+          row: { width: box.width, height: box.height, left: box.left, top: box.top },
+          bar: { width: bar.width, left: bar.left, top: bar.top, bottom: bar.bottom, opacity: bar.opacity },
+        }
+      }
+      const [resting, selected] = Array.from(host.querySelectorAll('.channel-row'))
+      const reading = { resting: read(resting), selected: read(selected) }
+      host.remove()
+      return reading
+    })
+
+    const { resting, selected } = geometry
+    // 行盒：选中不改宽度/高度，也不因为伪元素而挪位。
+    expect(selected.row.width, '选中前后的行宽应一致').toBe(resting.row.width)
+    expect(selected.row.height, '选中前后的行高应一致').toBe(resting.row.height)
+    // 竖条的几何：位置、宽度、上下内缩全部一致，只有 opacity 不同。
+    expect(selected.bar.width, '竖条宽度应恒为 3px').toBe(resting.bar.width)
+    expect(selected.bar.width).toBe('3px')
+    expect(selected.bar.left).toBe(resting.bar.left)
+    expect(selected.bar.top).toBe(resting.bar.top)
+    expect(selected.bar.bottom).toBe(resting.bar.bottom)
+    expect(resting.bar.opacity, '未选中时应完全透明（常驻但看不见）').toBe('0')
+    expect(selected.bar.opacity, '选中时应完全不透明').toBe('1')
+  })
+
+  // C5 是结构修复而不是过渡：戳一下之后按钮不许变宽，否则整排按钮跳一格。
+  // 断言几何，不断言任何过渡——这一条恰恰要证明「没有靠过渡去糊」。
+  test('C5 戳一下按钮在「已戳」状态下尺寸与邻居位置都不变', async ({ page }) => {
+    const geometry = await page.evaluate(() => {
+      const host = document.createElement('div')
+      host.style.cssText = 'position: fixed; left: 8px; top: 8px; z-index: 9999'
+      host.innerHTML = [
+        '<div class="profile-card-call-row" id="call-row">',
+        '  <button class="profile-card-call-button" id="call"></button>',
+        '  <button class="profile-card-call-button poke" id="poke"><svg width="16" height="16"></svg></button>',
+        '  <button class="profile-card-call-button block" id="block"></button>',
+        '</div>',
+      ].join('')
+      document.body.append(host)
+
+      const snapshot = () => {
+        const poke = document.querySelector('#poke') as HTMLElement
+        const row = document.querySelector('#call-row') as HTMLElement
+        const block = document.querySelector('#block') as HTMLElement
+        const box = poke.getBoundingClientRect()
+        const blockBox = block.getBoundingClientRect()
+        const rowBox = row.getBoundingClientRect()
+        return {
+          width: box.width,
+          height: box.height,
+          left: box.left,
+          scrollWidth: poke.scrollWidth,
+          blockLeft: blockBox.left,
+          rowWidth: rowBox.width,
+          // 「戳一下」时按钮里是图标；「已戳」时换成 <span>。
+          label: poke.textContent?.trim() ?? '',
+        }
+      }
+
+      const before = snapshot()
+      // 复刻组件里的状态切换：加 .poked 类，把图标换成文案。
+      const poke = document.querySelector('#poke') as HTMLElement
+      poke.classList.add('poked')
+      poke.textContent = '已戳'
+      const after = snapshot()
+      const transitionProperty = getComputedStyle(poke).transitionProperty
+      host.remove()
+      return { before, after, transitionProperty }
+    })
+
+    const { before, after } = geometry
+    expect(before.label, '切换前文案应为空（只有图标）').toBe('')
+    expect(after.label, '切换后应显示「已戳」').toBe('已戳')
+
+    // 盒模型一动不动：宽高、左边、内容宽度全部相同。
+    expect(after.width, '戳一下前后的按钮宽度应一致').toBe(before.width)
+    expect(after.height, '戳一下前后的按钮高度应一致').toBe(before.height)
+    expect(after.left, '戳一下前后的按钮左边应一致').toBe(before.left)
+    expect(after.scrollWidth, '戳一下前后的内容宽度应一致（文案不许撑开按钮）').toBe(before.scrollWidth)
+    // 邻居与整行也不许被推走。
+    expect(after.blockLeft, '右边的呼叫屏蔽按钮不应被推走').toBe(before.blockLeft)
+    expect(after.rowWidth, '整行宽度不应变化').toBe(before.rowWidth)
+
+    // 而且不是靠过渡尺寸糊过去的：width / font-size 都不在过渡列表里。
+    expect(geometry.transitionProperty).not.toContain('width')
+    expect(geometry.transitionProperty).not.toContain('font-size')
+  })
+
+  // 真实页面上的几何复核：点第二个文字频道，两个行盒与竖条几何都不动。
+  // 注入探针能证明 CSS 形状不变，这一条证明真实 DOM 上点选也不会引起重排。
+  test('A4 真实频道行：切换选中不改变行盒宽度与竖条几何', async ({ page }) => {
+    await page.goto('/')
+    await page.getByLabel('登录名').fill(username)
+    await page.getByLabel('密码').fill(password)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '文字聊天', exact: true })).toBeVisible()
+    const changelog = page.getByRole('dialog', { name: '更新日志' })
+    if (await changelog.isVisible()) await changelog.getByTitle('关闭').click()
+    await expect(changelog).toHaveCount(0)
+
+    const rows = page.locator('.channel-scroll > .channel-row')
+    const rowCount = await rows.count()
+    test.skip(rowCount < 2, '需要至少两个文字频道才能切换选中')
+
+    const readRows = () => page.evaluate(() => Array.from(document.querySelectorAll('.channel-scroll > .channel-row')).map((element) => {
+      const box = element.getBoundingClientRect()
+      const bar = getComputedStyle(element, '::before')
+      return {
+        width: box.width,
+        height: box.height,
+        top: box.top,
+        barWidth: bar.width,
+        barLeft: bar.left,
+        barTop: bar.top,
+        barBottom: bar.bottom,
+        barOpacity: bar.opacity,
+      }
+    }))
+
+    const before = await readRows()
+    const target = rows.nth(1)
+    // 先滚到可见再点：滚动与点击分开，避免命中判断被视口变化搅乱。
+    await target.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(200)
+    await target.click()
+    await expect.poll(() => target.evaluate((element) => element.classList.contains('selected'))).toBe(true)
+    await page.waitForTimeout(300)
+    const after = await readRows()
+
+    expect(after.length, '频道切换不应改变频道数量').toBe(before.length)
+    before.forEach((beforeRow, index) => {
+      const afterRow = after[index]
+      // 行盒：选中/取消选中前后完全一致——伪元素不占位。
+      expect(afterRow.width, '第 ' + (index + 1) + ' 行切换选中后宽度应不变').toBe(beforeRow.width)
+      expect(afterRow.height, '第 ' + (index + 1) + ' 行切换选中后高度应不变').toBe(beforeRow.height)
+      expect(afterRow.top, '第 ' + (index + 1) + ' 行切换选中后位置应不变').toBe(beforeRow.top)
+      // 竖条几何：宽度、左缘、上下内缩恒定，只有透明度在动。
+      expect(afterRow.barWidth).toBe(beforeRow.barWidth)
+      expect(afterRow.barLeft).toBe(beforeRow.barLeft)
+      expect(afterRow.barTop).toBe(beforeRow.barTop)
+      expect(afterRow.barBottom).toBe(beforeRow.barBottom)
+    })
+    // 选中确实换了一行：新选中的那行竖条不透明，旧的那行归零。
+    expect(after[1].barOpacity, '新选中的频道应显示竖条').toBe('1')
+    expect(after[0].barOpacity, '取消选中的频道竖条应完全透明').toBe('0')
+  })
+})
