@@ -76,7 +76,7 @@
 @supports not selector(::-webkit-scrollbar) { .composer:focus-within textarea { scrollbar-color: var(--faint) transparent; } }
 .composer-actions { min-width: 0; height: 38px; display: flex; align-items: center; justify-content: flex-end; }
 .character-count { color: var(--muted); font-size: 11px; padding: 0 8px; font-variant-numeric: tabular-nums; }.character-count.near { color: var(--yellow); }
-.send-button { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--accent-2); cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
+.send-button { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--accent-2); cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 /* hover 只提亮前景，不写死白色：浅色主题的悬停底是浅灰，白字只有 1.34:1。
    --text 在暗色下就是 #f2f3f5（观感等同原来的 white），在浅色下是深灰。 */
 .send-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }

@@ -1,6 +1,6 @@
 .user-controls { position: relative; min-height: 54px; padding: 7px 8px; display: flex; align-items: center; gap: 8px; background: var(--surface); }
 .transmission-mode-control { position: relative; flex: 0 0 auto; }
-.transmission-mode-button { position: relative; width: auto; height: 44px; padding: 0 8px; border: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: flex-start; gap: 7px; background: transparent; color: var(--text); font-size: 11px; font-weight: 650; cursor: pointer; }
+.transmission-mode-button { position: relative; width: auto; height: 44px; padding: 0 8px; border: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: flex-start; gap: 7px; background: transparent; color: var(--text); font-size: 11px; font-weight: 650; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 .transmission-mode-button::before { position: absolute; z-index: 0; inset: 5px 0; border-radius: 999px; background: var(--hover-solid); content: ''; transition: background-color var(--motion-instant) var(--motion-ease-out); }
 /* 语音感应是一颗常驻 pill，底色自带不透明底，所以取 --hover-solid 而不是半透明的 --hover
    （半透明层会把实底换掉再叠到父面上，合成色反而更暗，见 tokens.css 同名注释）。 */

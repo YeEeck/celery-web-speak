@@ -1,14 +1,14 @@
-.primary-button, .secondary-button { border: 0; border-radius: 6px; min-height: 38px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 650; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
+.primary-button, .secondary-button { border: 0; border-radius: 6px; min-height: 38px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 650; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 .primary-button { background: var(--brand); color: white; }
 .primary-button:hover:not(:disabled) { background: var(--brand-hover); }
 .secondary-button { background: var(--elevated); color: var(--text); }
 .secondary-button:hover:not(:disabled) { background: var(--active); }
 .danger-text { color: var(--danger-fg); }
-.icon-button { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 6px; display: inline-grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
+.icon-button { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 6px; display: inline-grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 .icon-button:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 .icon-button.danger, .control-buttons .danger { color: var(--danger-fg); }
 .icon-button.danger:hover:not(:disabled), .control-buttons .danger:hover:not(:disabled) { color: var(--danger-fg); background: rgba(218,55,60,.14); }
-.control-buttons .danger { transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
+.control-buttons .danger { transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 .muted-icon { color: var(--faint); }
 
 form, .settings-section { display: grid; gap: 16px; }

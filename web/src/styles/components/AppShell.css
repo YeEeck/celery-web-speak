@@ -50,7 +50,7 @@
 .rail-scroll { flex: 1 1 auto; width: 100%; min-height: 0; padding: 3px 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .rail-scroll::-webkit-scrollbar { display: none; }
 .rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--rail-line); display: grid; place-items: center; gap: 6px; }
-.account-trigger { position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; cursor: pointer; }
+.account-trigger { position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 .account-trigger:hover .avatar { filter: brightness(1.08); }
 .account-trigger[aria-expanded="true"] .avatar { box-shadow: 0 0 0 2px var(--brand); }
 .rail-account .presence-dot { border-color: var(--rail); }

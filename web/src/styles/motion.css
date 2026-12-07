@@ -1,18 +1,6 @@
-:where(
-  .primary-button,
-  .secondary-button,
-  .danger-button,
-  .icon-button,
-  .send-button,
-  .account-trigger,
-  .transmission-mode-button,
-  .voice-participant-audio-toggle,
-  .voice-participant-volume-value
-) {
-  transition-property: color, background-color, border-color, scale;
-  transition-duration: var(--motion-float), var(--motion-float), var(--motion-float), var(--motion-instant);
-  transition-timing-function: var(--motion-ease-out), var(--motion-ease-out), var(--motion-ease-out), var(--motion-ease-out);
-}
+/* 按压缩放只有「值」在这里：过渡声明放在各组件自己的 transition 简写里。
+   原因：transition 简写会整组重置，而 :where(...) 的特异性是 0——写在这里会被任何
+   组件的简写盖掉（9 个按钮里 7 个的 scale 曾因此从未生效）。见票 02。 */
 
 :where(
   .primary-button,
