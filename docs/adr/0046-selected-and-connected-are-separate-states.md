@@ -38,5 +38,6 @@ token 按用途合并，不按颜色合并：`--green` 与 `--success-fg` 合为
 ## 相关
 
 - `docs/adr/0049-connected-voice-channel-row-is-lit.md`：连接态的**表达**在下一轮被改成「已连上的语音频道整行点亮、行尾绿点退场」；本 ADR 的拆分（两个独立的类、可以同时成立）仍然有效。
+- `docs/adr/0050-business-connection-status-icon-is-always-visible.md`：rail 顶部的业务连接图标改为常显三态着色，推翻了本 ADR「正常态隐藏」的那一句。
 - `CONTEXT.md` 的「视觉层次」节：层次面、发丝线、边框、选中态、连接态、环与条、悬停层、常驻底色。
 - `docs/visual-scale.md`：字号、图标、圆角、数字与中文字体的查表。它只规定档位，不重复本 ADR 的取舍。
