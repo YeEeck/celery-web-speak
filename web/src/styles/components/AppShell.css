@@ -69,7 +69,10 @@
 .channel-row { position: relative; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .voice-channel-block + .voice-channel-block, .channel-scroll > .channel-row + .channel-row { margin-top: 4px; }
 .channel-row:hover { color: var(--text); background: var(--hover); }
-/* 选中态（ADR-0046）：导航「我在这儿」= 行左缘 3px 品牌竖条 + 常驻底色。
+/* 激活行（ADR-0046 / ADR-0049）：两种「我在这儿」共用**同一副形状**——常驻底色 + 行左缘 3px 品牌竖条。
+   - .selected：文字频道的导航选中，「我正在看它」。
+   - .connected：语音频道里我正在里面。语音没有「查看」这层语义（点它就是进去），
+     所以整行点亮是这一行唯一说得清的激活状态，两行同时亮是常态（ADR-0049）。
    竖条用绝对定位的伪元素，而不是 border-left 或 inset box-shadow：
    - border-left 会吃进盒宽，选中/未选中行宽不同 → 点选频道时文字左右跳；
    - inset box-shadow 不占位，但整条高 48px 且跟随行的 10px 圆角，两端被切圆，
@@ -82,16 +85,12 @@
    声明 2px 同样会被钳到 1.5px，结果一样，改它只会让这里与「圆角三档 6/10/999」对不上。
    行高一动（min-height 与 padding 一起），竖条的上/下内缩必须跟着重算：
    48px 行留 14px 内缩 → 竖条 20px；回到 42px 行时内缩是 11px。 */
-.channel-row.selected { color: var(--text); background: var(--active); }
-.channel-row.selected::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 6px; background: var(--brand); }
-/* 连接态（ADR-0046）：语音「我连着这儿」= 行尾的点，**不改行的底色**——
-   连接是常驻状态，整行提亮会让侧栏长期有一行比别的亮，视线被持续占用。
-   行尾的占位本来是 ChevronRight（连接后它就不再显示），点落在这里。
-   与 .selected 是两个独立可叠加的类：同一行既可以有竖条也可以有点。
-   .channel-row.connected 故意没有自己的视觉规则，别给它加 background。 */
-.channel-connection-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
-/* 过渡/重连时不冒充「已连接」：与语音面板的 --connection-state 同一套语言，黄。 */
-.channel-connection-dot.pending { background: var(--yellow); }
+.channel-row.selected, .channel-row.connected { color: var(--text); background: var(--active); }
+.channel-row.selected::before, .channel-row.connected::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 6px; background: var(--brand); }
+/* 过渡态（连接中 / 重连中）的行尾提示：一个黄点，**不点亮整行**——「还没连上」不许冒充「已连接」。
+   黄与语音连接卡片的过渡圆点是同一套语言。真的连上之后连这个点也撤掉：
+   整行提亮已经把「我在里面」说完了，再挂一个绿点只是同一件事说第二遍（ADR-0049）。 */
+.channel-connection-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); }
 .channel-label { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .channel-label strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }

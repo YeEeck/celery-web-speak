@@ -739,6 +739,47 @@ test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ pa
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
 })
 
+// 连接态（ADR-0049）：语音频道没有「导航选中」这层语义——点它就是进去，所以整行点亮
+// 说的就是「我在这个频道里」，形状与文字频道的选中行一致（常驻底色 + 3px 品牌竖条）。
+// 过渡态不点亮，只在行尾留一个黄点；真的连上之后连这个点也撤掉。
+test('已连接的语音频道整行点亮，过渡态只留黄点', async ({ page, isMobile }) => {
+  if (isMobile) await page.getByTitle('频道', { exact: true }).click()
+  const voiceRow = page.locator('.voice-channel-block > .channel-row').first()
+  await expect(voiceRow).toBeVisible()
+  const channelId = await page.evaluate(() => {
+    type AppStoreTestState = { voiceChannels: Array<{ id: number }> }
+    type PiniaTestState = { _s: Map<string, AppStoreTestState> }
+    type VueAppTestState = { config: { globalProperties: { $pinia?: PiniaTestState } } }
+    const root = document.querySelector('#app') as (Element & { __vue_app__?: VueAppTestState }) | null
+    return root?.__vue_app__?.config.globalProperties.$pinia?._s.get('app')?.voiceChannels?.[0]?.id ?? null
+  })
+  if (channelId === null) throw new Error('没有可加入的语音频道')
+  const rowBackground = () => voiceRow.evaluate((element) => getComputedStyle(element).backgroundColor)
+  const dot = voiceRow.locator('.channel-connection-dot')
+
+  // 没加入：行是透明的，行尾没有点
+  expect(await rowBackground()).toBe('rgba(0, 0, 0, 0)')
+  await expect(dot).toHaveCount(0)
+
+  // 过渡态（重连）：不点亮，只有一个黄点
+  await setSyntheticVoiceConnection(page, { status: 'reconnecting', channelId })
+  await expect(dot).toHaveCount(1)
+  await expect(dot).toHaveCSS('background-color', 'rgb(240, 178, 50)')
+  expect(await rowBackground()).toBe('rgba(0, 0, 0, 0)')
+
+  // 已连接：整行点亮，且与文字频道的选中行同一副底色；行尾的点撤掉
+  const selectedRow = page.locator('.channel-scroll > .channel-row.selected').first()
+  await expect(selectedRow).toHaveCount(1)
+  await setSyntheticVoiceConnection(page, { status: 'connected', channelId })
+  await expect.poll(rowBackground).toBe('rgb(38, 40, 44)')
+  expect(await rowBackground()).toBe(await selectedRow.evaluate((element) => getComputedStyle(element).backgroundColor))
+  await expect(dot).toHaveCount(0)
+  // 竖条仍是一小段记号，不是整条左边框
+  const barHeight = await voiceRow.evaluate((element) => Number.parseFloat(getComputedStyle(element, '::before').height))
+  expect(barHeight).toBeGreaterThanOrEqual(18)
+  expect(barHeight).toBeLessThanOrEqual(22)
+})
+
 // 导航行（票 04）：频道行加厚到 48px 并改取 10px 圆角，选中竖条按新行高重算。
 // 只断言外部可观察值：计算样式、几何与字号，不碰 token 名字、不截图。
 test('频道行是导航行：48px 高、10px 圆角、竖条仍是记号', async ({ page, isMobile }) => {
@@ -2326,6 +2367,7 @@ async function setSyntheticVoiceConnection(page: Page, options: {
   guildName?: string
   channelName?: string
   audioBitrateKbps?: number
+  channelId?: number
 } = {}) {
   await page.evaluate((summary) => {
     type VoiceStoreTestState = {
@@ -2343,6 +2385,7 @@ async function setSyntheticVoiceConnection(page: Page, options: {
     voice.status = summary.status ?? 'connected'
     voice.connectedGuildName = summary.guildName ?? '测试服务器'
     voice.connectedChannelName = summary.channelName ?? '测试语音频道'
+    if (summary.channelId !== undefined) voice.connectedChannelId = summary.channelId
     if (summary.audioBitrateKbps !== undefined) {
       voice.connectedChannelId = 99_999
       voice.updateConnectedChannelSettings({ id: 99_999, audioBitrateKbps: summary.audioBitrateKbps })
