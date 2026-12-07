@@ -95,24 +95,6 @@
 .channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }
 .channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; }
 
-.voice-connection-panel { min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
-.voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
-/* 连接态的语言（ADR-0046）：绿点表示「已连上」，且只在这里出现一次——
-   文字行不再跟着变绿，同一个事实只用一个信号说。
-   过渡/重连走黄，与 rail 三态同一套色。 */
-.voice-connection-panel { --connection-state: var(--yellow); }
-.voice-connection-panel.connected { --connection-state: var(--success); }
-.connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--connection-state); }
-.voice-connection-summary > span:nth-child(2) { flex: 1; min-width: 0; display: grid; }
-.voice-disconnect-button { flex: 0 0 auto; }
-.voice-connection-panel strong { color: var(--muted); font-size: 12px; }
-.voice-connection-panel small { color: var(--muted); font-size: 11px; }
-.voice-connection-detail { min-width: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
-.voice-connection-location { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.voice-connection-bitrate { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
-.voice-control-error { color: var(--danger-fg); font-size: 11px; line-height: 1.35; }
-.voice-call-deafen-notice { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--yellow); font-size: 11px; font-weight: 600; }
-.voice-call-deafen-notice small { color: var(--muted); font-size: 11px; font-weight: 400; }
 .voice-overlay-row { min-height: 48px; padding: 6px 8px; display: flex; align-items: center; gap: 8px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
 
 .drawer-scrim { display: none; }.mobile-only { display: none; }

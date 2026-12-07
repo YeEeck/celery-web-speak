@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { EllipsisVertical, Gamepad2, Hash, LogOut, Plus, Radio, ServerCog, Settings, X } from '@lucide/vue'
+import { EllipsisVertical, Gamepad2, Hash, Plus, Radio, ServerCog, Settings, X } from '@lucide/vue'
 import AccountMenu from './AccountMenu.vue'
 import ChannelActionMenu from './ChannelActionMenu.vue'
 import MessageActionMenu from './MessageActionMenu.vue'
@@ -20,6 +20,7 @@ import GuildIcon from './GuildIcon.vue'
 import UserControls from './UserControls.vue'
 import UserAvatar from './UserAvatar.vue'
 import VoiceChannel from './VoiceChannel.vue'
+import VoiceConnectionPanel from './VoiceConnectionPanel.vue'
 import VoiceParticipantActionMenu from './VoiceParticipantActionMenu.vue'
 import { getUserProfile, request } from '../api'
 import { useAppStore } from '../stores/app'
@@ -723,30 +724,17 @@ function closeChangelog() {
           <span v-if="app.channelReadStates[channel.id]?.unreadCount" class="channel-unread">{{ app.channelReadStates[channel.id].unreadCount }}</span>
         </button>
       </div>
-      <div v-if="voice.joined" :class="['voice-connection-panel', { connected: voice.status === 'connected' }]">
-        <div class="voice-connection-summary">
-          <span class="connection-indicator" />
-          <span>
-            <strong>{{ voice.status === 'connecting' ? '正在连接' : voice.status === 'connected' ? '语音已连接' : '正在重连' }}</strong>
-            <small class="voice-connection-detail">
-              <span class="voice-connection-location">{{ voice.connectedGuildName }} / {{ voice.connectedChannelName }}</span>
-              <span class="voice-connection-bitrate">· {{ voice.connectedAudioBitrateKbps }} kbps</span>
-            </small>
-          </span>
-          <button
-            class="icon-button danger voice-disconnect-button"
-            type="button"
-            :title="voice.status === 'connecting' ? '取消语音连接' : '断开语音'"
-            :aria-label="voice.status === 'connecting' ? '取消语音连接' : '断开语音'"
-            @click="voice.leave({ intent: 'active' })"
-          ><LogOut :size="18" /></button>
-        </div>
-        <p v-if="voice.callChannelDeafened" class="voice-call-deafen-notice" role="status">
-          通话中 · 频道已静音
-          <small>挂断后恢复</small>
-        </p>
-        <p v-if="voice.transmissionModeError" class="voice-control-error" role="alert">{{ voice.transmissionModeError }}</p>
-      </div>
+      <VoiceConnectionPanel
+        v-if="voice.joined"
+        :connected="voice.status === 'connected'"
+        :status="voice.status"
+        :guild-name="voice.connectedGuildName"
+        :channel-name="voice.connectedChannelName"
+        :audio-bitrate-kbps="voice.connectedAudioBitrateKbps"
+        :call-channel-deafened="voice.callChannelDeafened"
+        :transmission-mode-error="voice.transmissionModeError"
+        @leave="voice.leave({ intent: 'active' })"
+      />
       <div v-if="voice.overlaySupported" class="voice-overlay-row">
         <button
           class="icon-button"
