@@ -1,4 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+const username = process.env.E2E_USERNAME ?? 'admin'
+const password = process.env.E2E_PASSWORD ?? 'admin-password-123'
 
 // 按压反馈属于外部可观察行为：按下时缩放是渐变的，不是瞬跳。
 // 这里把断言钉在计算样式上（仓库既有先例：视觉回归断言计算值），
@@ -194,4 +197,254 @@ async function stopScaleSampler(page: Page): Promise<number[]> {
     samplerWindow.__pressSampler = undefined
     return samples
   })
+}
+
+// ── 居中弹层退场（票 03）────────────────────────────────────────────────────
+//
+// 只断言外部可观察的行为，且只断言状态与最终 DOM，不断言动画帧、不断言时长数值：
+//   1. 关闭后元素在过渡期间仍在 DOM 里，过渡结束后才移除（v-if 语义没被 Transition 吃掉）；
+//   2. 退场期间立即停止接收点击；
+//   3. 五个弹层逐个覆盖，不抽样。
+// 唯一读的两个数值（面板透明度、背板 alpha）断言的是"确实有退场"这个事实，
+// 而不是某条曲线：半透明只能出现在过渡进行中。
+
+// 平台管理的入口藏在「平台服务器管理 → 平台账号与邀请码」后面，与 smoke.spec.ts 同一路径。
+async function openPlatformAccounts(page: Page) {
+  await page.locator('button[title="平台服务器管理"]:visible').first().click()
+  await expect(page.getByRole('dialog', { name: '平台服务器' })).toBeVisible()
+  await page.getByTitle('平台账号与邀请码').click()
+  await expect(page.getByRole('dialog', { name: '平台管理' })).toBeVisible()
+}
+
+type ModalCase = {
+  name: string
+  open: (page: Page) => Promise<void>
+  // 弹层根节点（.modal-backdrop）。五个弹层里有两对共用同样的类名，用面板内容区分。
+  backdrop: (page: Page) => Locator
+}
+
+const modalCases: ModalCase[] = [
+  {
+    name: '用户设置',
+    async open(page) {
+      await page.getByTitle('用户设置').click()
+      await expect(page.getByRole('dialog', { name: '用户设置' })).toBeVisible()
+    },
+    backdrop: (page) => page.locator('.modal-backdrop', { has: page.locator('.settings-panel') }),
+  },
+  {
+    name: '服务器管理',
+    async open(page) {
+      const drawerOpen = (await page.locator('.channel-sidebar.mobile-drawer-open').count()) > 0
+      const trigger = page.getByTitle('服务器操作')
+      if (!drawerOpen && !(await trigger.isVisible())) await page.getByTitle('频道', { exact: true }).click()
+      await trigger.click()
+      const menu = page.getByRole('menu', { name: /的服务器操作$/ })
+      await expect(menu).toBeVisible()
+      await menu.getByRole('menuitem', { name: '管理控制台', exact: true }).click()
+      await expect(page.getByRole('dialog', { name: '服务器管理' })).toBeVisible()
+    },
+    backdrop: (page) => page.locator('.modal-backdrop', { has: page.locator('.admin-panel', { hasText: '服务器管理' }) }),
+  },
+  {
+    name: '平台管理',
+    async open(page) {
+      await openPlatformAccounts(page)
+    },
+    backdrop: (page) => page.locator('.modal-backdrop', { has: page.locator('.admin-panel', { hasText: '平台管理' }) }),
+  },
+  {
+    name: '平台服务器管理',
+    async open(page) {
+      await page.locator('button[title="平台服务器管理"]:visible').first().click()
+      await expect(page.getByRole('dialog', { name: '平台服务器' })).toBeVisible()
+    },
+    backdrop: (page) => page.locator('.modal-backdrop', { has: page.locator('.platform-panel') }),
+  },
+  {
+    name: '更新日志',
+    async open(page) {
+      // 版本号变化时登录后会自动弹出；否则从用户设置里的入口打开。
+      if ((await page.getByRole('dialog', { name: '更新日志' }).count()) === 0) {
+        await page.getByTitle('用户设置').click()
+        const settings = page.getByRole('dialog', { name: '用户设置' })
+        await expect(settings).toBeVisible()
+        await settings.getByRole('button', { name: '更新日志', exact: true }).click()
+      }
+      await expect(page.getByRole('dialog', { name: '更新日志' })).toBeVisible()
+    },
+    backdrop: (page) => page.locator('.modal-backdrop', { has: page.locator('.changelog-panel') }),
+  },
+]
+
+test.describe('居中弹层退场', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/')
+    await page.getByLabel('登录名').fill(username)
+    await page.getByLabel('密码').fill(password)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '文字聊天', exact: true })).toBeVisible()
+    const changelog = page.getByRole('dialog', { name: '更新日志' })
+    if (await changelog.isVisible()) await changelog.getByTitle('关闭').click()
+    await expect(changelog).toHaveCount(0)
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .not.toBe('rgba(0, 0, 0, 0)')
+    // 起点必须没有任何弹层，否则用例会误判"已经开着"的状态。
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0)
+  })
+
+  for (const modalCase of modalCases) {
+    test(`${modalCase.name}退场期间留在 DOM 且不接点击，结束后移除`, async ({ page }) => {
+      await modalCase.open(page)
+      const backdrop = modalCase.backdrop(page)
+      await expect(backdrop).toHaveCount(1)
+      const panel = backdrop.locator('> :is(section, div)')
+      // 进场跑完后应停在终态：完全不透明、可接点击。
+      await expect.poll(() => panel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
+      expect(await backdrop.evaluate((element) => getComputedStyle(element).pointerEvents)).not.toBe('none')
+
+      const result = await closeAndSample(page, backdrop)
+      const leaving = result.leavingSamples
+
+      expect(result.leaveSeen, '关闭时应进入退场（元素仍在文档里并带退场类）').toBe(true)
+      // 退场是一段渐变：过渡期间必须有一帧既不是起点也不是终点。
+      expect(
+        leaving.some((entry) => entry.panelOpacity > 0.02 && entry.panelOpacity < 0.98),
+        '退场期间面板应被淡到中间值，而不是硬切',
+      ).toBe(true)
+      expect(
+        leaving.some((entry) => entry.backdropAlpha < 0.68),
+        '退场期间背板应正在变淡',
+      ).toBe(true)
+      expect(
+        leaving.every((entry) => entry.pointerEvents === 'none'),
+        '退场一开始根节点就应停止接收点击',
+      ).toBe(true)
+      expect(result.hitDuringLeave, '退场期间点它原本按钮所在的坐标不应命中这张弹层').toBe(false)
+      expect(result.removedAfterLeave, '过渡结束后元素必须从 DOM 移除').toBe(true)
+      expect(result.stillGoneLater, '移除后不应重新出现').toBe(true)
+      await clearModalProbe(page)
+    })
+  }
+})
+
+type ModalSample = {
+  inDocument: boolean
+  leaving: boolean
+  panelOpacity: number
+  backdropAlpha: number
+  pointerEvents: string
+}
+
+type CloseResult = {
+  leaveSeen: boolean
+  // 退场期间逐帧采到的状态。断言只看区间里发生了什么，不看具体某帧或某条曲线。
+  leavingSamples: ModalSample[]
+  hitDuringLeave: boolean
+  removedAfterLeave: boolean
+  stillGoneLater: boolean
+}
+
+// 关闭弹层，并在渲染进程里逐帧记录根节点与面板的计算样式。
+// 采样在看到「离开动画开始」或「元素已被移除」后自行停止；不改动组件代码。
+async function closeAndSample(page: Page, backdrop: Locator): Promise<CloseResult> {
+  const panel = backdrop.locator('> :is(section, div)')
+  const closeButton = panel.getByTitle('关闭', { exact: true }).first()
+  await expect(closeButton).toBeVisible()
+  const box = await closeButton.boundingBox()
+  if (!box) throw new Error('关闭按钮没有布局盒')
+
+  // 同一时刻可能有两张弹层在换手（例如「用户设置 → 更新日志」：一张退、一张进），
+  // 所以先把本次要观察的根节点打上标记，采样只认这个元素，不按 .modal-backdrop 取第一个。
+  await backdrop.evaluate((element) => element.setAttribute('data-motion-probe', ''))
+
+  await page.evaluate(() => {
+    // 逐帧采样只在渲染进程里活着，函数也必须定义在这里（不能引用 Node 侧的模块函数）。
+    const readAlpha = (color: string): number => {
+      const match = /^rgba?\(([^)]*)\)$/.exec(color.trim())
+      if (!match) return Number.NaN
+      const parts = match[1].split(',').map((part) => Number.parseFloat(part))
+      return parts.length === 4 ? parts[3] : 1
+    }
+
+    const target = document.querySelector('[data-motion-probe]')
+    if (!target) throw new Error('missing [data-motion-probe]')
+    const state = window as ModalSamplerWindow
+    state.__modalSamples = []
+    state.__modalTarget = target
+    // 「见过退场态」要粘住：Vue 会在移除前清掉过渡类，最后一帧只看 class 会漏判。
+    state.__modalLeaveStarted = false
+    const tick = () => {
+      const element = target
+      const inDocument = element.isConnected
+      if (inDocument && element.classList.contains('motion-modal-leave-active')) state.__modalLeaveStarted = true
+      if (inDocument) {
+        const panelElement = element.querySelector(':scope > :is(section, div)')
+        const backdropStyle = getComputedStyle(element)
+        const panelStyle = panelElement ? getComputedStyle(panelElement) : null
+        state.__modalSamples!.push({
+          inDocument,
+          leaving: state.__modalLeaveStarted === true,
+          panelOpacity: panelStyle ? Number.parseFloat(panelStyle.opacity) : Number.NaN,
+          backdropAlpha: readAlpha(backdropStyle.backgroundColor),
+          pointerEvents: backdropStyle.pointerEvents,
+        })
+      } else {
+        state.__modalSamples!.push({
+          inDocument: false,
+          leaving: state.__modalLeaveStarted === true,
+          panelOpacity: Number.NaN,
+          backdropAlpha: Number.NaN,
+          pointerEvents: '',
+        })
+      }
+      if (!inDocument) return
+      state.__modalSampler = requestAnimationFrame(tick)
+    }
+    state.__modalSampler = requestAnimationFrame(tick)
+  })
+
+  await closeButton.click()
+
+  // 退场期间点它原本关闭按钮所在的坐标：应当命中不到这张弹层里的任何元素。
+  const hitDuringLeave = await page.evaluate(async ({ x, y }: { x: number; y: number }) => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    const element = document.elementFromPoint(x, y)
+    if (!element) return false
+    // 命中「正在退场的这张弹层」= 它还在挡点击。
+    return element.closest('[data-motion-probe]') !== null
+  }, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+
+  const sample = await page.evaluate(async () => {
+    const state = window as ModalSamplerWindow
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    if (state.__modalSampler !== undefined) cancelAnimationFrame(state.__modalSampler)
+    state.__modalSampler = undefined
+    const samples = state.__modalSamples ?? []
+    const leaving = samples.filter((entry) => entry.leaving && entry.inDocument)
+    return {
+      leaveSeen: leaving.length > 0,
+      leavingSamples: leaving,
+      // 见过退场态之后元素被摘下 = 「过渡结束后才移除」；没停留过就直接没了则不算。
+      removedAfterLeave: state.__modalLeaveStarted === true && samples.some((entry) => !entry.inDocument),
+      stillGoneLater: !(state.__modalTarget?.isConnected ?? false),
+    }
+  })
+
+  return { ...sample, hitDuringLeave }
+}
+
+// 采样探针只活在测试里；每次用例结束清掉，避免影响后续断言。
+async function clearModalProbe(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-motion-probe]').forEach((element) => element.removeAttribute('data-motion-probe'))
+  })
+}
+
+type ModalSamplerWindow = Window & {
+  __modalSamples?: ModalSample[]
+  __modalSampler?: number
+  __modalLeaveStarted?: boolean
+  __modalTarget?: Element
 }

@@ -845,18 +845,27 @@ function closeChangelog() {
     <AccountMenu v-if="accountMenuOpen" :trigger="accountTrigger" @close="closeAccountMenu" @settings="openProfile" @logout="openLogoutDialog" />
     <LeaveGuildDialog v-if="leaveTarget" :guild="leaveTarget" :busy="leavingGuild" @cancel="closeLeaveGuildDialog" @confirm="leaveGuild" />
     <LogoutDialog v-if="logoutOpen" :busy="loggingOut" :voice-joined="voice.joined" @cancel="closeLogoutDialog" @confirm="logout" />
-    <ProfilePanel
-      v-if="profileOpen"
-      class="motion-modal-static"
-      :initial-tab="profileInitialTab"
-      :initial-audio-sub-nav="profileInitialAudioSubNav"
-      @close="closeProfile"
-      @changelog="changelogOpen = true"
-    />
-    <GuildAdminPanel v-if="adminOpen" class="motion-modal-static" :initial-tab="adminInitialTab" :initial-channel-id="adminInitialChannelId" @close="closeGuildAdmin" />
-    <PlatformAdminPanel v-if="platformAdminOpen" class="motion-modal-static" @close="platformAdminOpen = false" />
-    <PlatformGuildsPanel v-if="platformOpen" class="motion-modal-static" :initial-guild-id="platformInitialGuildId" :create-on-open="platformCreateOnOpen" @accounts="openPlatformAccounts" @close="platformOpen = false" />
-    <ChangelogModal v-if="changelogOpen" class="motion-modal-static" @close="closeChangelog" />
+    <Transition name="motion-modal">
+      <ProfilePanel
+        v-if="profileOpen"
+        :initial-tab="profileInitialTab"
+        :initial-audio-sub-nav="profileInitialAudioSubNav"
+        @close="closeProfile"
+        @changelog="changelogOpen = true"
+      />
+    </Transition>
+    <Transition name="motion-modal">
+      <GuildAdminPanel v-if="adminOpen" :initial-tab="adminInitialTab" :initial-channel-id="adminInitialChannelId" @close="closeGuildAdmin" />
+    </Transition>
+    <Transition name="motion-modal">
+      <PlatformAdminPanel v-if="platformAdminOpen" @close="platformAdminOpen = false" />
+    </Transition>
+    <Transition name="motion-modal">
+      <PlatformGuildsPanel v-if="platformOpen" :initial-guild-id="platformInitialGuildId" :create-on-open="platformCreateOnOpen" @accounts="openPlatformAccounts" @close="platformOpen = false" />
+    </Transition>
+    <Transition name="motion-modal">
+      <ChangelogModal v-if="changelogOpen" @close="closeChangelog" />
+    </Transition>
     <CallOverlay v-if="voice.callOverlayOpen" />
   </main>
 </template>

@@ -81,9 +81,16 @@
   transition-timing-function: var(--motion-ease-in);
 }
 
-.motion-modal-enter-from,
-.motion-modal-leave-to {
-  background-color: transparent;
+/* 背板的透明起点/终点必须连带 `-active` 一起写，才有足够特异性压过组件样式表里的
+   `background` 简写（overlays.css 晚于本文件导入，同特异性下后者胜出，背板会一点都不淡）。
+   合并 active 类还更准确：透明只该在过渡进行中出现。
+   只在允许动效时生效：减少动态效果那一档把 transition-property 收成 opacity，
+   背景色不再被过渡，留着这个透明起点会变成"背板闪一帧"。 */
+@media (prefers-reduced-motion: no-preference) {
+  .motion-modal-enter-active.motion-modal-enter-from,
+  .motion-modal-leave-active.motion-modal-leave-to {
+    background-color: transparent;
+  }
 }
 
 .motion-modal-enter-from > :is(section, div),
