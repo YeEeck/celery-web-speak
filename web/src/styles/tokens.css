@@ -9,7 +9,12 @@
      ⑤ 显式写出 PingFang SC / Hiragino Sans GB / Microsoft YaHei / Noto Sans SC 四家，覆盖 macOS / Windows / Linux。 */
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
   font-family: var(--font-sans);
-  font-synthesis: none;
+  /* 合成粗体（ADR-0051）：font-synthesis 只决定「字体本身没有那个字重时，浏览器要不要自己加粗」。
+     不要写回 none —— Linux 最小镜像里唯一的 CJK 面是 Droid Sans Fallback，只有 regular 一档，
+     none 会让页面上每个 <strong> 与 font-weight ≥ 600 静默退回 regular：「加粗」在中文里等于不存在，
+     频道名、参与者名、消息作者一起变平，与设计稿差一整档字重。
+     只放开 weight；斜体与小型大写仍然不合成（全仓没有 font-style: italic 依赖）。 */
+  font-synthesis: weight;
   text-rendering: optimizeLegibility;
   --dur-fast: 100ms;
   --dur: 150ms;
