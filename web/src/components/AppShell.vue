@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { EllipsisVertical, Gamepad2, Hash, Plus, Radio, ServerCog, Settings, X } from '@lucide/vue'
+import { EllipsisVertical, Gamepad2, Hash, Plus, Radio, ServerCog, Settings2, X } from '@lucide/vue'
 import AccountMenu from './AccountMenu.vue'
 import ChannelActionMenu from './ChannelActionMenu.vue'
 import MessageActionMenu from './MessageActionMenu.vue'
@@ -677,7 +677,7 @@ function closeChangelog() {
           aria-label="用户设置"
           aria-haspopup="dialog"
           @click="openProfile(settingsTrigger)"
-        ><Settings :size="20" /></button>
+        ><Settings2 :size="20" /></button>
         <button
           ref="accountTrigger"
           class="account-trigger"
