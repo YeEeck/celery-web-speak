@@ -620,6 +620,82 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   await expect(page.locator('.voice-connection-panel')).toHaveCount(0)
 })
 
+// 连接卡片（票 03）：形状（内缩 / 圆角 / 1px 边框）在三态里不变，变的只有颜色；
+// 已连接整块染绿、过渡态保持中性。断言的都是计算样式与几何，不碰 token 名字、不截图。
+test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ page, isMobile }) => {
+  const panel = page.locator('.voice-connection-panel')
+  // 一次采集卡片与它内部三处外部可观察值，供 expect.poll 反复读（面板有 --t-colors 过渡，
+  // 切主题 / 切状态后必须轮询到终值，不能读一次中间值）。
+  const readCard = () => panel.evaluate((element) => {
+    const style = getComputedStyle(element)
+    const sidebar = document.querySelector<HTMLElement>('.channel-sidebar')!
+    return {
+      background: style.backgroundColor,
+      border: style.borderTopColor,
+      radius: style.borderRadius,
+      margin: style.margin,
+      title: getComputedStyle(element.querySelector<HTMLElement>('.voice-connection-summary strong')!).color,
+      glow: getComputedStyle(element.querySelector<HTMLElement>('.connection-indicator')!).boxShadow,
+      width: element.getBoundingClientRect().width,
+      sidebarWidth: sidebar.clientWidth,
+    }
+  })
+
+  await expect(panel).toHaveCount(0)
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+  if (isMobile) await page.getByTitle('频道', { exact: true }).click()
+  await setSyntheticVoiceConnection(page, { status: 'connecting' })
+  await expect(panel).toBeVisible()
+
+  // 形状：左右各内缩 8px、上下 6px、10px 圆角；宽度 = 侧栏内容宽 - 16。
+  // 用 clientWidth 而不是矩形宽度：侧栏左缘那条 1px 发丝线是 border，已含在 border-box 里。
+  const shape = await readCard()
+  expect(shape.radius).toBe('10px')
+  expect(shape.margin).toBe('6px 8px')
+  expect(shape.width).toBeCloseTo(shape.sidebarWidth - 16, 1)
+
+  // 暗色 · 过渡态：凹陷底 + 常规边框 + 正文色标题，圆点为黄且没有光晕
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(19, 21, 25)')
+  await expect.poll(async () => (await readCard()).border).toBe('rgb(46, 48, 55)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(242, 243, 245)')
+  expect((await readCard()).glow).toBe('none')
+  const darkPendingBackground = (await readCard()).background
+
+  // 暗色 · 已连接：底、边、标题一起换，圆点加光晕
+  await setSyntheticVoiceConnection(page)
+  await expect(panel.getByText('语音已连接', { exact: true })).toBeVisible()
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(24, 38, 35)')
+  await expect.poll(async () => (await readCard()).border).toBe('rgb(26, 48, 40)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(61, 219, 132)')
+  const darkConnected = await readCard()
+  expect(darkConnected.background).not.toBe(darkPendingBackground)
+  expect(darkConnected.glow).not.toBe('none')
+  expect(darkConnected.glow).toContain('3px')
+  // 形状与过渡态完全一致：状态切换不许有任何跳位
+  expect(darkConnected.radius).toBe(shape.radius)
+  expect(darkConnected.margin).toBe(shape.margin)
+  expect(darkConnected.width).toBeCloseTo(shape.width, 1)
+
+  // 浅色 · 已连接：深绿前景压在自己的淡绿底上
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(230, 244, 234)')
+  await expect.poll(async () => (await readCard()).border).toBe('rgb(183, 223, 196)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(13, 102, 49)')
+  const lightConnectedBackground = (await readCard()).background
+
+  // 浅色 · 过渡态：同一张卡退回中性，仍然只有圆点变色
+  await setSyntheticVoiceConnection(page, { status: 'connecting' })
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(244, 245, 247)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(27, 29, 34)')
+  expect((await readCard()).glow).toBe('none')
+  expect(lightConnectedBackground).not.toBe((await readCard()).background)
+  expect((await readCard()).radius).toBe(shape.radius)
+  expect((await readCard()).margin).toBe(shape.margin)
+  expect((await readCard()).width).toBeCloseTo(shape.width, 1)
+
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+})
+
 test('离线语音快捷控制可调音量、选择设备并直达设置', async ({ page, isMobile }) => {
   test.skip(isMobile, '快捷浮层与右键菜单仅增强桌面鼠标和键盘')
 

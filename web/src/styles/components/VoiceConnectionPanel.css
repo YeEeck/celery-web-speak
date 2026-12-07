@@ -1,14 +1,35 @@
-.voice-connection-panel { min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
+/* 连接卡片（票 03，ADR-0048）：语音连接区不再是通栏横带，而是左右内缩 8px、上下 6px、
+   10px 圆角、自带 1px 边框的卡片。
+   为什么要有形状：横带长得跟它上下的行一样，读起来是「列表里的又一行」；内缩 + 圆角把它从
+   侧栏的纵向节奏里拿出来，读作「一个自成一体的组件」。也正因为形状已经把它与邻居分开了，
+   原来那条通栏 border-bottom 就删掉——卡片靠形状与留白分开，不再靠一条线。
+   三态只换颜色、不换形状（三态都吃这一条 1px 边框，box-sizing 已把边框吃进盒宽），
+   所以切换时没有任何东西跳位：
+     未 connected（连接中 / 重连中）= 凹陷底 --inset + 常规边框 --line + 正文色标题，
+       只有圆点走 --connection-state（黄）——这就是下面这条基础规则本身；
+     connected = 底、边、标题成对染绿，圆点多一圈光晕（token 见 tokens.css 的 --connection-card-*）。
+   颜色变化走 --t-colors，与仓里其余组件一致：状态切换是淡过去的，不是啪一下换色。 */
+.voice-connection-panel { margin: 6px 8px; min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); transition: var(--t-colors); }
 .voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* 连接态的语言（ADR-0046）：绿点表示「已连上」，且只在这里出现一次——
    文字行不再跟着变绿，同一个事实只用一个信号说。
    过渡/重连走黄，与 rail 三态同一套色。 */
 .voice-connection-panel { --connection-state: var(--yellow); }
-.voice-connection-panel.connected { --connection-state: var(--success); }
+/* 已连接：这张卡是本轮的绿色上限（ADR-0048）——它是自成一体的组件，不与邻居并列比较，
+   整块着色不会变成「有一行比别的亮」；它说的又是会改变应用行为的事实（麦克风开着、
+   别人听得见你），值这一块颜色。底、边、标题三支成对出现，不并入 --success（理由同 --invite-*）。 */
+.voice-connection-panel.connected { --connection-state: var(--success); background: var(--connection-card-bg); border-color: var(--connection-card-border); }
 .connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--connection-state); }
+/* 光晕只在已连接时出现：3px、22% 的绿，读作「正在工作」而不是一颗发光的球。
+   过渡态没有光晕——它连底色都还是中性的，加一圈光会把它读成「已经通了」。
+   color-mix 的写法仓里已有先例（.muted-speaking-reminder 的双层 ring、.profile-card-call-button:hover）。 */
+.voice-connection-panel.connected .connection-indicator { box-shadow: 0 0 0 3px color-mix(in srgb, var(--connection-card-fg) 22%, transparent); }
 .voice-connection-summary > span:nth-child(2) { flex: 1; min-width: 0; display: grid; }
 .voice-disconnect-button { flex: 0 0 auto; }
-.voice-connection-panel strong { color: var(--muted); font-size: 12px; }
+/* 标题 12→14px / 600：14px 是尺度表的「正文基准」档；不再往上取 16px——那是频道表头档，
+   会把这张卡的层级抬到比侧栏表头还高。副行（频道名与码率）仍是 11px 的 --muted，不动。 */
+.voice-connection-panel strong { color: var(--text); font-size: 14px; font-weight: 600; }
+.voice-connection-panel.connected strong { color: var(--connection-card-fg); }
 .voice-connection-panel small { color: var(--muted); font-size: 11px; }
 .voice-connection-detail { min-width: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .voice-connection-location { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

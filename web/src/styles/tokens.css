@@ -102,6 +102,14 @@
   --invite-exhausted-bg: #4e4228;
   --invite-expired-fg: #c5c7cc;
   --invite-expired-bg: #45464b;
+  /* 连接卡片：已连接时的「底 + 边 + 标题」三件套（ADR-0048）。它们随「语音已连接」这一个
+     业务态成对出现，与邀请状态那三支同理，**不并入 --success**——并进通用成功色会把
+     「这条链路通着」重新压成「一切正常」，而那正是 ADR-0046 拆开的语义。
+     对比度按配对算（前景压在**自己的卡片底色**上，不是压在侧栏上）：
+     标题 #3ddb84 on #182623 = 8.70:1；副行 --muted #b5bac1 on #182623 = 8.03:1，均超 AA。 */
+  --connection-card-bg: #182623;
+  --connection-card-border: #1a3028;
+  --connection-card-fg: #3ddb84;
 }
 
 [data-theme="light"] {
@@ -178,6 +186,12 @@
   --invite-exhausted-bg: #fdf0d0;
   --invite-expired-fg: #53565a;
   --invite-expired-bg: #e0e1e5;
+  /* 连接卡片（语义同暗色块同名 token）：暗色的绿底亮，要浅绿前景；浅色的绿底淡，要深绿前景。
+     同样是成对出现、不并入 --success（理由同 --invite-*）。
+     对比度仍按配对算：标题 #0d6631 on #e6f4ea = 6.24:1；副行 --muted #596162 on #e6f4ea = 5.59:1。 */
+  --connection-card-bg: #e6f4ea;
+  --connection-card-border: #b7dfc4;
+  --connection-card-fg: #0d6631;
 }
 
 [data-accent="indigo"] {
