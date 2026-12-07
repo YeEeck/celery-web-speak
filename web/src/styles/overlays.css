@@ -15,12 +15,12 @@
 .admin-panel { position: relative; width: 980px; height: 820px; max-width: none; max-height: none; grid-template-rows: auto auto minmax(0,1fr) auto; }
 .admin-content.contained { overflow: hidden; }
 .admin-tabs { display: flex; gap: 2px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--tab-bar); }
-.admin-tabs button { min-height: 34px; border: 0; border-radius: 6px; padding: 0 12px; display: flex; align-items: center; gap: 7px; color: var(--muted); background: transparent; cursor: pointer; transition: var(--t-colors); }
+.admin-tabs button { min-height: 34px; border: 0; border-radius: 6px; padding: 0 12px; display: flex; align-items: center; gap: 7px; color: var(--muted); background: transparent; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .admin-tabs button:hover { color: var(--text); background: var(--hover); }.admin-tabs button.active { color: var(--text); background: var(--active); }
 
 .user-admin-layout { height: 100%; min-height: 0; display: grid; grid-template-columns: 230px minmax(0,1fr); gap: 20px; }
 .admin-user-list { min-height: 0; padding-right: 10px; border-right: 1px solid var(--line); overflow-y: auto; overscroll-behavior-y: contain; }
-.admin-user-list button { width: 100%; min-height: 46px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; gap: 9px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.admin-user-list button { width: 100%; min-height: 46px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; gap: 9px; color: var(--muted); text-align: left; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .admin-user-list button:hover { background: var(--hover); color: var(--text); }.admin-user-list button.active { background: var(--active); color: var(--text); }
 .admin-user-list span { min-width: 0; display: grid; }.admin-user-list strong, .admin-user-list small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }.admin-user-list small { color: var(--muted); font-size: 11px; }
 .user-admin-detail { min-width: 0; min-height: 0; padding-right: 8px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; overscroll-behavior-y: contain; }

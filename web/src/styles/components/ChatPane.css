@@ -16,7 +16,7 @@
 .virtual-message-list { position: relative; width: 100%; }
 .virtual-message-row { position: absolute; top: 0; left: 0; width: 100%; padding-top: 5px; }
 .virtual-message-row.history-row { padding-top: 0; }
-.load-earlier { margin: 12px auto 0; border: 0; background: transparent; color: var(--accent-2); display: flex; align-items: center; gap: 4px; cursor: pointer; transition: var(--t-fast); }
+.load-earlier { margin: 12px auto 0; border: 0; background: transparent; color: var(--accent-2); display: flex; align-items: center; gap: 4px; cursor: pointer; transition: color var(--motion-instant) var(--motion-ease-out), background-color var(--motion-instant) var(--motion-ease-out); }
 .load-earlier:hover:not(:disabled) { color: var(--text); }
 .load-earlier:disabled { cursor: wait; }
 .channel-intro { min-height: 205px; display: flex; flex-direction: column; justify-content: flex-end; padding: 28px 16px 18px; }
@@ -28,7 +28,7 @@
 .message-date-divider::before, .message-date-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }
 .message-date-divider span { flex: 0 0 auto; }
 .message-row:hover { background: var(--hover); }
-.message-author-avatar { padding: 0; border: 0; background: transparent; border-radius: 50%; display: inline-flex; cursor: pointer; transition: filter var(--dur-fast) var(--ease); }
+.message-author-avatar { padding: 0; border: 0; background: transparent; border-radius: 50%; display: inline-flex; cursor: pointer; transition: filter var(--motion-instant) var(--motion-ease-out); }
 .message-author-avatar:hover { filter: brightness(1.06); }
 .message-author-name { padding: 0 1px; border: 0; background: transparent; color: var(--text); font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; border-radius: 6px; }
 .message-author-name:hover { text-decoration: underline; }
@@ -54,7 +54,7 @@
 .role-chip.owner { background: #a55f13; }.role-chip.admin { background: #3f6fa8; }
 .jump-to-latest { position: absolute; z-index: 3; left: 50%; bottom: 12px; min-height: 34px; max-width: calc(100% - 24px); transform: translateX(-50%); border: 1px solid var(--line); border-radius: 6px; padding: 0 12px; display: flex; align-items: center; gap: 6px; background: var(--elevated); color: var(--text); cursor: pointer; box-shadow: 0 5px 16px rgba(0,0,0,.32); }
 .jump-to-latest:hover { background: var(--active); }
-.jump-to-latest { transition: var(--t-colors); }
+.jump-to-latest { transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .composer-area { position: relative; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); }
 .command-suggestions { position: absolute; z-index: 4; right: 16px; bottom: calc(100% - 8px); left: 16px; max-height: 224px; overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--elevated); box-shadow: 0 8px 24px rgba(0,0,0,.28); }
 .command-suggestion { width: 100%; min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: left; cursor: pointer; }
@@ -76,7 +76,7 @@
 @supports not selector(::-webkit-scrollbar) { .composer:focus-within textarea { scrollbar-color: var(--faint) transparent; } }
 .composer-actions { min-width: 0; height: 38px; display: flex; align-items: center; justify-content: flex-end; }
 .character-count { color: var(--muted); font-size: 11px; padding: 0 8px; font-variant-numeric: tabular-nums; }.character-count.near { color: var(--yellow); }
-.send-button { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--accent-2); cursor: pointer; transition: var(--t-colors); }
+.send-button { width: 38px; height: 38px; flex: 0 0 38px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--accent-2); cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 /* hover 只提亮前景，不写死白色：浅色主题的悬停底是浅灰，白字只有 1.34:1。
    --text 在暗色下就是 #f2f3f5（观感等同原来的 white），在浅色下是深灰。 */
 .send-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }

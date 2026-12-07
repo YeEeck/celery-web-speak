@@ -9,11 +9,11 @@
 .account-delete-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .account-delete-confirm { min-height: 38px; padding: 0 16px; border: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--red); color: white; font-weight: 650; cursor: pointer; }
 .account-delete-confirm:hover:not(:disabled) { background: var(--red-hover); }.account-delete-confirm:disabled { cursor: not-allowed; opacity: .52; }
-.account-delete-confirm { transition: var(--t-colors); }
+.account-delete-confirm { transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .account-admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }.account-admin-grid .settings-section { border: 0; }
 .generated-code { min-height: 42px; padding: 5px 7px 5px 11px; border: 1px solid var(--line); border-radius: 6px; display: flex; align-items: center; gap: 8px; background: var(--input); }.generated-code code { flex: 1; overflow-wrap: anywhere; color: var(--accent-2); }
 .invite-list { display: grid; gap: 6px; max-height: 320px; padding-right: 3px; overflow-y: auto; overscroll-behavior-y: contain; }
-.invite-row { min-width: 0; padding: 9px 8px; border-radius: 6px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; background: var(--main); transition: var(--t-colors); }
+.invite-row { min-width: 0; padding: 9px 8px; border-radius: 6px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; background: var(--main); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .invite-row:hover { background: var(--hover-solid); }
 .invite-row.inactive { opacity: .62; }
 .invite-row-heading { min-width: 0; display: flex; align-items: center; gap: 7px; }

@@ -10,8 +10,8 @@
   .voice-participant-volume-value
 ) {
   transition-property: color, background-color, border-color, scale;
-  transition-duration: var(--dur), var(--dur), var(--dur), var(--motion-instant);
-  transition-timing-function: var(--ease), var(--ease), var(--ease), var(--motion-ease-out);
+  transition-duration: var(--motion-float), var(--motion-float), var(--motion-float), var(--motion-instant);
+  transition-timing-function: var(--motion-ease-out), var(--motion-ease-out), var(--motion-ease-out), var(--motion-ease-out);
 }
 
 :where(

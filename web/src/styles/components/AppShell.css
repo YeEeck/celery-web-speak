@@ -17,24 +17,24 @@
 .poke-prompt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .poke-prompt-suffix { flex: 0 0 auto; margin-left: 0.25em; }
 .guild-rail { background: var(--rail); padding: 12px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: hidden; }
-.rail-logo { width: 52px; height: 52px; border-radius: 6px; overflow: hidden; flex: 0 0 auto; transition: var(--t-colors); }
+.rail-logo { width: 52px; height: 52px; border-radius: 6px; overflow: hidden; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .rail-logo:hover { opacity: .85; }
-.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
+.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), transform var(--motion-instant) var(--motion-ease-out); }
 .guild-icon { display: block; width: 100%; height: 100%; }
-.guild-initial { width: 100%; height: 100%; display: grid; place-items: center; background: var(--sidebar); color: var(--muted); font-size: 20px; font-weight: 750; transition: var(--t-colors); }
+.guild-initial { width: 100%; height: 100%; display: grid; place-items: center; background: var(--sidebar); color: var(--muted); font-size: 20px; font-weight: 750; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .guild-button:not(.add-guild):not(.platform-manage):hover { transform: scale(1.08); }
 .guild-button.active { border-color: var(--brand); }
 .guild-button.metadata-only { opacity: .52; }
 /* 「创建服务器」是动作不是状态，不占绿色；与同排的 .platform-manage 一致。 */
 .guild-button.add-guild { display: grid; place-items: center; color: var(--muted); background: transparent; }
 .guild-button.add-guild:hover { background: var(--hover); color: var(--text); }
-.guild-button.platform-manage { display: grid; place-items: center; color: var(--muted); background: transparent; transition: var(--t-colors); }
+.guild-button.platform-manage { display: grid; place-items: center; color: var(--muted); background: transparent; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .guild-button.platform-manage:hover { background: var(--hover); color: var(--text); }
 .guild-unread { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 37px; border: 2px solid var(--rail); border-radius: 50%; background: var(--brand); }
 /* rail 内部分隔线：浅色 rail 变深后 --active 只有 1.14:1，改用 --rail-line。
    两个主题都在 tokens.css 里显式定义（暗色的值与 --active 相同），这里不做隐式回退。 */
 .rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--rail-line); }
-.rail-status { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--sidebar); color: var(--faint); transition: var(--t-colors); }
+.rail-status { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--sidebar); color: var(--faint); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 /* 圆盘自带 --sidebar 实底，半透明的 --hover 会把这层实底整个换掉再叠到 rail 上，
    合成色反而比圆盘自己的静止色更暗（暗色 −6/−7/−9，浅色 −29/−28/−27）。
    自带不透明底的元素用 --hover-solid 替换静止底，方向重新向上。 */
@@ -67,7 +67,7 @@
 .channel-scroll { flex: 1; overflow-y: auto; padding: 12px 8px; }
 .guild-empty { padding: 24px 12px; color: var(--muted); line-height: 1.6; }
 .category-heading { height: 28px; display: flex; align-items: center; padding: 0 2px 0 8px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
-.channel-row { position: relative; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.channel-row { position: relative; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .voice-channel-block + .voice-channel-block, .channel-scroll > .channel-row + .channel-row { margin-top: 4px; }
 .channel-row:hover { color: var(--text); background: var(--hover); }
 /* 激活行（ADR-0046 / ADR-0049）：两种「我在这儿」共用**同一副形状**——常驻底色 + 行左缘 3px 品牌竖条。

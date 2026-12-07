@@ -8,8 +8,9 @@
      未 connected（连接中 / 重连中）= 凹陷底 --inset + 常规边框 --line + 正文色标题，
        只有圆点走 --connection-state（黄）——这就是下面这条基础规则本身；
      connected = 底、边、标题成对染绿，圆点多一圈光晕（token 见 tokens.css 的 --connection-card-*）。
-   颜色变化走 --t-colors，与仓里其余组件一致：状态切换是淡过去的，不是啪一下换色。 */
-.voice-connection-panel { margin: 6px 8px; min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); transition: var(--t-colors); }
+   颜色变化显式列出 color / background-color / border-color，走 --motion-float + --motion-ease-out，
+   与仓里其余组件一致：状态切换是淡过去的，不是啪一下换色。 */
+.voice-connection-panel { margin: 6px 8px; min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* 连接态的语言（ADR-0046）：绿点表示「已连上」，且只在这里出现一次——
    文字行不再跟着变绿，同一个事实只用一个信号说。
