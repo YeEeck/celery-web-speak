@@ -36,6 +36,7 @@
 
 ## 相关
 
+- `docs/adr/0049-connected-voice-channel-row-is-lit.md`：随后的一次修正——已连上的语音频道改成整行点亮，行尾绿点退场；绿色预算不因此增加。
 - `CONTEXT.md` 的「视觉层次」节：导航行、连接卡片、选中态、连接态、环与条。
 - `docs/adr/0046-selected-and-connected-are-separate-states.md`：把选中态与连接态拆成两套可叠加的语言，并定下「同一个事实只用一个信号说」；本 ADR 在卡片这一处把它扩展成一次成块着色。
 - `docs/adr/0047-dark-surface-ladder-is-deeper-and-inset.md`：面阶压深一档，卡片与列表的底色压在哪一层上由它决定。
