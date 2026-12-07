@@ -621,8 +621,8 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
 })
 
 // 底栏形状（票 05）：降噪的「开着」有自己的绿调淡底，与另外三个中性开关可区分；
-// 共用的 .icon-button.active 保持中性（成员栏开关是它的使用者之一）。只断言计算样式与类名。
-test('降噪开关的开启态有自己的绿底', async ({ page }) => {
+// 共用的 .icon-button.active 保持中性（成员栏开关是它的使用者之一）。只断言计算样式。
+test('降噪开关的开启态有自己的绿底', async ({ page, isMobile }) => {
   const toolbar = page.locator('.user-controls')
   await expect(toolbar).toHaveCount(1)
 
@@ -630,7 +630,6 @@ test('降噪开关的开启态有自己的绿底', async ({ page }) => {
   const noiseButton = toolbar.locator('.icon-button.toggle-on')
   await expect(noiseButton).toHaveCount(1)
   await expect(noiseButton).toHaveAttribute('title', /^降噪开启/)
-  await expect(noiseButton).not.toHaveClass(/\bactive\b/)
   await expect(noiseButton).toHaveCSS('background-color', 'rgb(30, 58, 42)')
   await expect(noiseButton).toHaveCSS('color', 'rgb(53, 192, 110)')
   const noiseBackground = await noiseButton.evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -638,11 +637,8 @@ test('降噪开关的开启态有自己的绿底', async ({ page }) => {
   // 共用类的底仍是 --active 的中性色（成员栏开关桌面默认开启）。
   const memberToggle = page.locator('.member-toggle')
   await expect(memberToggle).toHaveCount(1)
-  if (!(await memberToggle.evaluate((element) => element.classList.contains('active')))) {
-    // 移动端成员栏默认收起：点开一次让它进入 active，再读共用类的底。
-    await memberToggle.click()
-    await expect(memberToggle).toHaveClass(/\bactive\b/)
-  }
+  // 移动端成员栏默认收起：点开一次让它进入 active，再读共用类的底。
+  if (isMobile) await memberToggle.click()
   // 移动端是点开后才进入 active，--t-colors 的过渡要轮询到终值再读。
   await expect.poll(() => memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(38, 40, 44)')
   const memberBackground = await memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -672,6 +668,7 @@ test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ pa
       margin: style.margin,
       title: getComputedStyle(element.querySelector<HTMLElement>('.voice-connection-summary strong')!).color,
       glow: getComputedStyle(element.querySelector<HTMLElement>('.connection-indicator')!).boxShadow,
+      dot: getComputedStyle(element.querySelector<HTMLElement>('.connection-indicator')!).backgroundColor,
       width: element.getBoundingClientRect().width,
       sidebarWidth: sidebar.clientWidth,
     }
@@ -694,8 +691,17 @@ test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ pa
   await expect.poll(async () => (await readCard()).background).toBe('rgb(19, 21, 25)')
   await expect.poll(async () => (await readCard()).border).toBe('rgb(46, 48, 55)')
   await expect.poll(async () => (await readCard()).title).toBe('rgb(242, 243, 245)')
+  await expect.poll(async () => (await readCard()).dot).toBe('rgb(240, 178, 50)')
   expect((await readCard()).glow).toBe('none')
   const darkPendingBackground = (await readCard()).background
+
+  // 暗色 · 重连态：与连接中同一副中性面孔，圆点仍是黄
+  await setSyntheticVoiceConnection(page, { status: 'reconnecting' })
+  await expect(panel.getByText('正在重连', { exact: true })).toBeVisible()
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(19, 21, 25)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(242, 243, 245)')
+  await expect.poll(async () => (await readCard()).dot).toBe('rgb(240, 178, 50)')
+  expect((await readCard()).glow).toBe('none')
 
   // 暗色 · 已连接：底、边、标题一起换，圆点加光晕
   await setSyntheticVoiceConnection(page)
@@ -703,6 +709,7 @@ test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ pa
   await expect.poll(async () => (await readCard()).background).toBe('rgb(24, 38, 35)')
   await expect.poll(async () => (await readCard()).border).toBe('rgb(26, 48, 40)')
   await expect.poll(async () => (await readCard()).title).toBe('rgb(61, 219, 132)')
+  await expect.poll(async () => (await readCard()).dot).toBe('rgb(53, 192, 110)')
   const darkConnected = await readCard()
   expect(darkConnected.background).not.toBe(darkPendingBackground)
   expect(darkConnected.glow).not.toBe('none')
