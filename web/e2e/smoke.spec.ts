@@ -841,11 +841,12 @@ test('频道行是导航行：48px 高、10px 圆角、竖条仍是记号', asyn
   expect(barHeight).toBeLessThanOrEqual(22)
 })
 
-// 字重（ADR-0051）：font-synthesis 决定「字体本身没有那一档时，浏览器要不要自己加粗」。
-// 写成 none 之后，只有 regular 一档的 CJK 面上，页面上每个 <strong> 与 font-weight ≥ 600
-// 都会静默退回 regular——频道名、参与者名一起变平，与设计稿差一整档字重，而截图里看不出来
-// 「哪条规则错了」。所以这里钉两件事：合成粗体开着；参与者名与频道名同属加粗那一档。
-test('中文加粗不被字体回退吞掉：合成粗体开着，参与者名与频道名同档', async ({ page, isMobile }) => {
+// 参与者名的两件事（ADR-0051 与设计稿对齐）：
+// ① font-synthesis 决定「字体本身没有那一档时，浏览器要不要自己加粗」。写成 none 之后，
+//    只有 regular 一档的 CJK 面上，每个 <strong> 与 font-weight ≥ 600 都会静默退回 regular——
+//    频道名、参与者名一起变平，与设计稿差一整档字重，而截图里看不出来「哪条规则错了」。
+// ② 名字是这一行的主体，走正文色；弱化色是给副行与「你」这类限定语、以及随行图标的。
+test('参与者名走正文色并与频道名同档加粗：合成粗体开着', async ({ page, isMobile }) => {
   if (isMobile) {
     await page.getByTitle('频道', { exact: true }).click()
     await expect(page.locator('.channel-sidebar.mobile-drawer-open')).toBeVisible()
@@ -859,6 +860,8 @@ test('中文加粗不被字体回退吞掉：合成粗体开着，参与者名�
   await expect(page.locator('html')).toHaveCSS('font-synthesis', 'weight')
   await expect(channelName).toHaveCSS('font-weight', '700')
   await expect(participantName).toHaveCSS('font-weight', '600')
+  // 正文色，不是弱化色：名字与频道名同级，只差字号。
+  await expect(participantName).toHaveCSS('color', 'rgb(242, 243, 245)')
 })
 
 test('离线语音快捷控制可调音量、选择设备并直达设置', async ({ page, isMobile }) => {
