@@ -14,7 +14,7 @@
 .generated-code { min-height: 42px; padding: 5px 7px 5px 11px; border: 1px solid var(--line); border-radius: 6px; display: flex; align-items: center; gap: 8px; background: var(--input); }.generated-code code { flex: 1; overflow-wrap: anywhere; color: var(--accent-2); }
 .invite-list { display: grid; gap: 6px; max-height: 320px; padding-right: 3px; overflow-y: auto; overscroll-behavior-y: contain; }
 .invite-row { min-width: 0; padding: 9px 8px; border-radius: 6px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; background: var(--main); transition: var(--t-colors); }
-.invite-row:hover { background: var(--hover); }
+.invite-row:hover { background: var(--hover-solid); }
 .invite-row.inactive { opacity: .62; }
 .invite-row-heading { min-width: 0; display: flex; align-items: center; gap: 7px; }
 .invite-row-heading code, .legacy-invite { min-width: 0; overflow: hidden; color: var(--accent-2); text-overflow: ellipsis; white-space: nowrap; }

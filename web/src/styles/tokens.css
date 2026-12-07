@@ -35,6 +35,12 @@
   --elevated: #383a40;
   --input: #1e1f22;
   --hover: rgba(255,255,255,.06);
+  /* 自带不透明底的元素专用悬停色：它们静止时就有一层实底（--main / --sidebar），
+     半透明的 --hover 会把这层实底整个换掉、再叠到父面上，合成色反而比它**自己的静止色**更暗。
+     这类元素（.rail-status / .setting-toggle / .toggle-list label / .theme-mode-group button /
+     .changelog-entry-button / .invite-row）hover 时用这个值替换静止底。
+     取值保持改动前的实色；它与 --active 的关系与 --hover 一致：悬停永远弱于常驻底（#35373c < #404249）。 */
+  --hover-solid: #35373c;
   --active: #404249;
   --line: #3f4147;
   /* 层次发丝线：四列之间与两个表头之下共用。与 --line（组件边框/列表分隔）是两种语义。 */
@@ -89,6 +95,9 @@
      视觉方向一致（都是「浮起来 / 变亮」的相对方向），浅色下表现为变深。
      强度按 L* 差对齐暗色：暗色 .06 白 ΔL*≈5.5，这里 .06 黑 ΔL*≈5.3。 */
   --hover: rgba(0,0,0,.06);
+  /* 自带不透明底的元素专用（见暗色块同名 token）。浅色取改动前的实色 #e0e1e5，
+     比 --active #d4d7dc 浅一档：悬停比常驻选中弱，与暗色的先后关系一致。 */
+  --hover-solid: #e0e1e5;
   --active: #d4d7dc;
   /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
      --active 在 rail 上只有 1.14:1（ΔL*≈5），rail 变深后分隔线会糊掉；

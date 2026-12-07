@@ -35,7 +35,10 @@
    （暗色未定义该 token，回落到 --active，观感不变）。 */
 .rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--rail-line, var(--active)); }
 .rail-status { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--sidebar); color: var(--faint); transition: var(--t-colors); }
-.rail-status:hover { background: var(--hover); }
+/* 圆盘自带 --sidebar 实底，半透明的 --hover 会把这层实底整个换掉再叠到 rail 上，
+   合成色反而比圆盘自己的静止色更暗（暗色 −6/−7/−9，浅色 −29/−28/−27）。
+   自带不透明底的元素用 --hover-solid 替换静止底，方向重新向上。 */
+.rail-status:hover { background: var(--hover-solid); }
 /* 三态一起定：正常态不显示（也就不用绿色告诉用户「一切正常」），
    过渡态黄、断开红——只有需要用户注意时才着色。
    用 visibility 而不是 display：.rail-status 仍是 flex 项，占位保留，rail 不会跳动。
