@@ -1,5 +1,9 @@
-.app-shell { --member-column: 264px; height: 100%; display: grid; grid-template-columns: 80px 300px minmax(360px, 1fr) var(--member-column); grid-template-rows: minmax(0, 1fr); background: var(--main); transition: grid-template-columns var(--motion-spatial) var(--motion-ease-out); }
-.app-shell.members-collapsed { --member-column: 0px; }
+/* 成员栏收放（票 07）：264px 是大位移面，唯一能过 4px 封顶的档位是 subtle
+   （264 × 1.5% = 3.96px，实测展开峰值 267.92px → 3.92px）。**进场用弹簧，退场不要**：
+   收起是退场，走 exit 档 + ease-in，更快也不弹；展开时类被摘掉，自然落到这条基线的弹簧上。
+   弹簧套在 grid 轨道上而不是 transform 上——成员栏是布局里的一列，位移是真的在改列宽。 */
+.app-shell { --member-column: 264px; height: 100%; display: grid; grid-template-columns: 80px 300px minmax(360px, 1fr) var(--member-column); grid-template-rows: minmax(0, 1fr); background: var(--main); transition: grid-template-columns var(--motion-dur-spring-subtle) var(--motion-spring-subtle); }
+.app-shell.members-collapsed { --member-column: 0px; transition: grid-template-columns var(--motion-exit-spatial) var(--motion-ease-in); }
 .app-shell > .member-list { min-width: 0; opacity: 1; transition: opacity var(--motion-float) var(--motion-ease-out), visibility 0s linear; }
 /* 成员栏收起后轨道宽 0，成员栏自身的 padding 会溢出到视口外；显式撤掉左缘发丝线，不留悬空的线。 */
 .app-shell.members-collapsed > .member-list { visibility: hidden; opacity: 0; pointer-events: none; border-left: 0; transition: opacity var(--motion-exit-float) var(--motion-ease-in), visibility 0s linear var(--motion-exit-float); }

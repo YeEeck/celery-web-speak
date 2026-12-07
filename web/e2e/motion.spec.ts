@@ -525,6 +525,19 @@ async function readOverlayState(page: Page, selector: string): Promise<string> {
 async function expectOverlayReady(page: Page, selector: string, name: string) {
   await expect(page.locator(selector)).toBeVisible()
   await expect.poll(() => readOverlayState(page, selector), { message: `${name} 进场应停在终态（不透明且可接点击）` }).toBe('auto|1.000')
+  // 票 07 起进场位移带 snappy 弹簧（405ms），透明度只要 160ms——只等透明度就会在
+  // 「还在落定」的那 1px 里读几何。这里等到 transform 归零再交给后面的坐标断言。
+  await expect.poll(() => readOverlayTransform(page, selector), { message: `${name} 进场位移应已落定（transform: none）` }).toBe('none|none')
+}
+
+// 根节点与被动画的直属子节点（弹层式浮层淡/动的是里面的面板）都读一次 transform。
+async function readOverlayTransform(page: Page, selector: string): Promise<string> {
+  return page.evaluate((selector) => {
+    const root = document.querySelector(selector)
+    if (!root) return 'missing|missing'
+    const child = root.firstElementChild
+    return `${getComputedStyle(root).transform}|${child ? getComputedStyle(child).transform : 'none'}`
+  }, selector)
 }
 
 async function hitTestInside(page: Page, selector: string): Promise<boolean> {
@@ -1018,12 +1031,17 @@ async function readToastBoxes(page: Page): Promise<Array<{ tag: string, top: num
   }))
 }
 
-// 进场跑完 = 每条的计算透明度都停在 1；位置也是这时才稳定下来（进场期间带 translateY(-8px)）。
+// 进场跑完 = 每条的计算透明度停在 1 **且** 位移与缩放已归零（transform: none）。
+// 票 07 起进场带 snappy 弹簧：透明度 160ms 就到位，transform 要到 405ms 才落定，
+// 只等透明度会把「还在落定」的一帧当成终态读走（位置断言就会差 1px）。
 async function expectToastsSettled(page: Page, count: number): Promise<void> {
   await expect(page.locator('.action-toast')).toHaveCount(count)
   await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll('.action-toast'))
-    .map((element) => Number.parseFloat(getComputedStyle(element).opacity).toFixed(3))
-    .join(','))).toBe(Array.from({ length: count }, () => '1.000').join(','))
+    .map((element) => {
+      const style = getComputedStyle(element)
+      return Number.parseFloat(style.opacity).toFixed(3) + '|' + style.transform
+    })
+    .join(','))).toBe(Array.from({ length: count }, () => '1.000|none').join(','))
 }
 
 type PokeFrameItem = {
@@ -1134,15 +1152,27 @@ test.describe('Toast 与戳一下栈', () => {
     for (let index = 0; index < 3; index += 1) await showCopyToast(page)
     await expectToastsSettled(page, 3)
     await tagToasts(page, ['first', 'second', 'third'])
+    // success Toast 只活 2 秒，而票 07 给进场加了 405ms 的弹簧尾巴（透明度 160ms 就到位，
+    // 位移要到 405ms 才落定）。三条挤在 2 秒窗口里，最旧那条会在终态断言前自然到期。
+    // 这里用产品自己的「悬停暂停计时」把三条的计时都按停（同一个 mouseenter 处理器），
+    // 让这条用例只关心「离场与收拢」这件事，不再和 2 秒的生命期赛跑。
+    await page.evaluate(() => {
+      for (const element of Array.from(document.querySelectorAll('.action-toast'))) {
+        element.dispatchEvent(new MouseEvent('mouseenter'))
+      }
+    })
     const before = await readToastBoxes(page)
     expect(before.map((item) => item.tag)).toEqual(['first', 'second', 'third'])
 
     await startToastSampler(page)
     // 连点两条：先关中间那条（它下面还有一条，脱流后最容易跳位），再关剩下那条。
+    // 每次等待 250ms 而不是 400ms：退场与归位都只要 120/160ms，而 success Toast 只活 2 秒——
+    // 票 07 给进场加了 405ms 的弹簧尾巴，等太久会让「最旧那条」在终态断言前自然到期
+    // （实测只差一两百毫秒）。
     await page.locator('[data-toast-probe="second"] .action-toast-close').click()
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(250)
     await page.locator('[data-toast-probe="first"] .action-toast-close').click()
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(250)
     const frames = await stopToastSampler(page)
 
     // 离场项：脱流 + 不接点击（motion.css 的 .motion-toast-leave-active）。
@@ -1174,16 +1204,18 @@ test.describe('Toast 与戳一下栈', () => {
       '剩余项应逐帧收拢，而不是一帧跳到位',
     ).toBe(true)
 
-    // 脱流项原地淡出：整段退场里它只该走 leave-to 那 8px 位移，不该跑到别处去。
+    // 脱流项原地淡出：整段退场里它只该走 leave-to 那一次位移，不该跑到别处去。
     // 这一条是 before-leave 钉位的证伪装置——不钉的话 static position 会落到栈顶，
-    // 中间那条会在淡出的同时一路滑到栈顶（实测走 46px），看起来像被吸上去。
+    // 中间那条会在淡出的同时一路滑到栈顶（实测走 46–51px），看起来像被吸上去。
+    // 上界跟着票 07 的退场位移走：leave-to 从 8px 放大到 12px，再加 scale(.96) 让盒子
+    // 上沿多下移约 0.8px（38px 高 × 0.04 / 2），合计约 12.8px，留 1px 采样余量。
     for (const tag of ['first', 'second']) {
       const trace = toastTrace(frames, tag)
       const index = trace.findIndex((item) => item.leaving)
       expect(index, tag + ' 应进入退场').toBeGreaterThan(0)
       const leavingTops = trace.slice(index).map((item) => item.top)
       const travel = Math.max(...leavingTops) - Math.min(...leavingTops)
-      expect(travel, tag + ' 退场期间应原地淡出，不该滑到别处').toBeLessThanOrEqual(12)
+      expect(travel, tag + ' 退场期间应原地淡出，不该滑到别处').toBeLessThanOrEqual(14)
     }
 
     // 终态：只剩最旧的一条，回到栈顶；两条离场项都从 DOM 移除。
@@ -1955,5 +1987,587 @@ test.describe('悬停与状态硬切补全（票 06）', () => {
     // 选中确实换了一行：新选中的那行竖条不透明，旧的那行归零。
     expect(after[1].barOpacity, '新选中的频道应显示竖条').toBe('1')
     expect(after[0].barOpacity, '取消选中的频道竖条应完全透明').toBe('0')
+  })
+})
+
+// ── 位移放大与弹簧落地（票 07）────────────────────────────────────────────────
+//
+// 这一票把进场位移从 3–8px 放大到 8–16px、缩放从 1.5% 放大到 4%，并给进场装上弹簧。
+// 断言口径（只读计算样式与几何，不截图、不看动画帧序）：
+//   ① 进场首帧的 translateY 与 scale 落在规格表要求的量级；
+//   ② 整段进场越过终点的最大像素（过冲）≤ 4px —— 「位移 × 过冲率」的硬封顶；
+//   ③ transform 这一路是弹簧（linear(...)），退场那一路不是（cubic-bezier ease-in）。
+// 位移的符号一并钉住：规格表只给量级，方向沿用改动前的值（浮层/弹层/Toast 向下为正、
+// 列表向上为负）。写反方向会被「首帧 translateY」抓住。
+
+type MotionEnterCase = {
+  name: string
+  // 进场态探针：把 Vue 会挂的两个类直接挂到真实类名的元素上（弹层的父级结构按真实 DOM 搭）。
+  html: string
+  // 被动画的元素（不填 = 根节点自己）；弹层动的是根节点里的面板。
+  target?: string
+  translateY: number
+  scale: number
+  // 期望的 transform 档位时长；null = 这一面**不**套弹簧（高频面/装饰性/超封顶的例外）。
+  springDuration: string | null
+}
+
+const motionEnterCases: MotionEnterCase[] = [
+  {
+    name: '锚定浮层（.motion-popover）',
+    html: '<div class="motion-popover-enter-active motion-popover-enter-from">菜单</div>',
+    translateY: 8,
+    scale: 0.96,
+    springDuration: '0.405s',
+  },
+  {
+    name: '居中弹层（.motion-modal 的面板）',
+    html: '<div class="modal-backdrop motion-modal-enter-active motion-modal-enter-from"><section class="settings-panel">面板</section></div>',
+    target: '.settings-panel',
+    translateY: 16,
+    scale: 0.96,
+    springDuration: '0.405s',
+  },
+  {
+    name: 'Toast（.motion-toast）',
+    html: '<div class="action-toast motion-toast-enter-active motion-toast-enter-from">提示</div>',
+    // 方向取负：设计文档「Toast 从页面顶部进入」，栈固定在 top:16px，从上方落入。
+    translateY: -12,
+    scale: 0.96,
+    springDuration: '0.405s',
+  },
+  {
+    name: '戳一下提示（强调动作 → bouncy）',
+    html: '<div class="poke-prompt-stack"><div class="poke-prompt motion-toast-enter-active motion-toast-enter-from">戳</div></div>',
+    target: '.poke-prompt',
+    // 与操作反馈 Toast 同组规则，方向同样取负（都从页面上方落入）。
+    translateY: -12,
+    scale: 0.96,
+    springDuration: '0.52s',
+  },
+  {
+    name: '普通列表（.motion-list）',
+    html: '<div class="motion-list-enter-active motion-list-enter-from">一行</div>',
+    translateY: -8,
+    scale: 1,
+    springDuration: '0.405s',
+  },
+  {
+    name: '语音参与者列表（高频例外，无弹簧）',
+    html: '<div class="motion-roster-enter-active motion-roster-enter-from">参与者</div>',
+    translateY: -4,
+    scale: 1,
+    springDuration: null,
+  },
+]
+
+type MotionLeaveCase = {
+  name: string
+  html: string
+  target?: string
+  translateY: number
+  scale: number
+  duration: string
+  timing: string
+}
+
+// 退场那一路的期望：同一组 from/to 值、exit 档时长、ease-in（cubic-bezier(0.4, 0, 1, 1)），
+// 一个弹簧都不能有。
+const motionLeaveCases: MotionLeaveCase[] = [
+  {
+    name: '锚定浮层',
+    html: '<div class="motion-popover-leave-active motion-popover-leave-to">菜单</div>',
+    translateY: 8,
+    scale: 0.96,
+    duration: '0.12s',
+    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+  },
+  {
+    name: '居中弹层',
+    html: '<div class="modal-backdrop motion-modal-leave-active motion-modal-leave-to"><section class="settings-panel">面板</section></div>',
+    target: '.settings-panel',
+    translateY: 16,
+    scale: 0.96,
+    duration: '0.16s',
+    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+  },
+  {
+    name: 'Toast',
+    html: '<div class="action-toast motion-toast-leave-active motion-toast-leave-to">提示</div>',
+    // 退场沿进入方向返回：进场从上方 12px 落入，退场就回到上方 12px。
+    translateY: -12,
+    scale: 0.96,
+    duration: '0.12s',
+    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+  },
+  {
+    name: '普通列表',
+    html: '<div class="motion-list-leave-active motion-list-leave-to">一行</div>',
+    translateY: -8,
+    scale: 1,
+    duration: '0.12s',
+    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+  },
+  {
+    name: '语音参与者列表',
+    html: '<div class="motion-roster-leave-active motion-roster-leave-to">参与者</div>',
+    translateY: -4,
+    scale: 1,
+    duration: '0.16s',
+    // 高频面整组（进出场）都保持无过冲的 ease-out，不受「退场用 ease-in」那条约束。
+    timing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  },
+]
+type MotionReading = {
+  translateY: number
+  scale: number
+  opacity: number
+  properties: string
+  transformDuration: string
+  transformTiming: string
+}
+
+// 把「进场态 / 退场态」的类挂到真实类名的元素上，直接读 transform 矩阵与 transform 那一路的
+// 过渡参数。这是 Vue 在过渡期间挂的同一批类，测的是同一份 CSS，不需要走真实交互。
+async function readMotionState(page: Page, html: string, targetSelector?: string): Promise<MotionReading> {
+  return page.evaluate(({ html, target }) => {
+    // 顶层逗号切分：linear() 与 cubic-bezier() 内部的逗号不能切开。
+    const splitTopLevel = (value: string): string[] => {
+      const parts: string[] = []
+      let depth = 0
+      let current = ''
+      for (const character of value) {
+        if (character === '(') depth += 1
+        if (character === ')') depth -= 1
+        if (character === ',' && depth === 0) {
+          parts.push(current.trim())
+          current = ''
+          continue
+        }
+        current += character
+      }
+      if (current.trim()) parts.push(current.trim())
+      return parts
+    }
+    // transition-duration / -timing-function 会按 CSS 规则循环取值（列表可以比 property 短）。
+    const at = (list: string[], index: number): string => list.length === 0 ? '' : list[index % list.length]
+
+    const host = document.createElement('div')
+    host.style.cssText = 'position: fixed; left: 0; top: 0; z-index: -1; pointer-events: none'
+    host.innerHTML = html
+    document.body.append(host)
+    const root = host.firstElementChild
+    const element = target ? root?.querySelector(target) : root
+    if (!element) throw new Error('探针里找不到 ' + (target ?? '根节点'))
+
+    const style = getComputedStyle(element)
+    const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform)
+    const properties = splitTopLevel(style.transitionProperty)
+    const index = Math.max(properties.indexOf('transform'), 0)
+    const reading = {
+      translateY: matrix.m42,
+      scale: matrix.m11,
+      opacity: Number.parseFloat(style.opacity),
+      properties: properties.join(', '),
+      transformDuration: at(splitTopLevel(style.transitionDuration), index),
+      transformTiming: at(splitTopLevel(style.transitionTimingFunction), index),
+    }
+    host.remove()
+    return reading
+  }, { html, target: targetSelector ?? null })
+}
+
+type MotionFrame = {
+  translateY: number
+  scale: number
+  opacity: number
+  transformTiming: string
+  transformDuration: string
+}
+
+type MotionSamplerWindow = Window & {
+  __motionFrames?: MotionFrame[]
+  __motionSampler?: number
+}
+
+// 逐帧采样一个浮层（或其面板）的计算 transform 矩阵。采样必须在触发之前开始——
+// 进场首帧只存在一两帧，晚一步就只能看到已经走掉一半的位移。
+async function startMotionSampler(page: Page, rootSelector: string, childSelector?: string): Promise<void> {
+  await page.evaluate(({ rootSelector, childSelector }) => {
+    const splitTopLevel = (value: string): string[] => {
+      const parts: string[] = []
+      let depth = 0
+      let current = ''
+      for (const character of value) {
+        if (character === '(') depth += 1
+        if (character === ')') depth -= 1
+        if (character === ',' && depth === 0) {
+          parts.push(current.trim())
+          current = ''
+          continue
+        }
+        current += character
+      }
+      if (current.trim()) parts.push(current.trim())
+      return parts
+    }
+    const state = window as MotionSamplerWindow
+    if (state.__motionSampler !== undefined) cancelAnimationFrame(state.__motionSampler)
+    state.__motionFrames = []
+    const tick = () => {
+      const root = document.querySelector(rootSelector)
+      const element = root ? (childSelector ? root.querySelector(childSelector) : root) : null
+      if (element) {
+        const style = getComputedStyle(element)
+        const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform)
+        const properties = splitTopLevel(style.transitionProperty)
+        const index = Math.max(properties.indexOf('transform'), 0)
+        const durations = splitTopLevel(style.transitionDuration)
+        const timings = splitTopLevel(style.transitionTimingFunction)
+        state.__motionFrames!.push({
+          translateY: matrix.m42,
+          scale: matrix.m11,
+          opacity: Number.parseFloat(style.opacity),
+          transformDuration: durations.length === 0 ? '' : durations[index % durations.length],
+          transformTiming: timings.length === 0 ? '' : timings[index % timings.length],
+        })
+      }
+      state.__motionSampler = requestAnimationFrame(tick)
+    }
+    tick()
+  }, { rootSelector, childSelector: childSelector ?? null })
+}
+
+async function stopMotionSampler(page: Page): Promise<MotionFrame[]> {
+  return page.evaluate(() => {
+    const state = window as MotionSamplerWindow
+    if (state.__motionSampler !== undefined) cancelAnimationFrame(state.__motionSampler)
+    state.__motionSampler = undefined
+    return state.__motionFrames ?? []
+  })
+}
+
+// 过冲 = 越过终点（translateY = 0）之后又往外走的最大像素。
+// 进场从 +8 往 0 走，弹簧会让它下探到 -0.66；从 -12 往 0 走则上探到 +1.0。
+function overshootPx(frames: MotionFrame[]): number {
+  if (frames.length === 0) return 0
+  const start = frames[0].translateY
+  const values = frames.map((frame) => frame.translateY)
+  const extreme = start >= 0 ? Math.min(...values) : Math.max(...values)
+  return start >= 0 ? Math.max(0, -extreme) : Math.max(0, extreme)
+}
+
+// 「正在过渡」的判据是时长 > 0：静止态的 transition-duration 是 0s（不是空串），
+// 过渡结束后类被摘掉，读到的也是 0s。
+function isTransitioning(frame: MotionFrame): boolean {
+  return Number.parseFloat(frame.transformDuration) > 0
+}
+
+// 进场帧 = 连续的那一段「transform 时长 > 0」的帧。
+function enteringFrames(frames: MotionFrame[]): MotionFrame[] {
+  const first = frames.findIndex(isTransitioning)
+  if (first < 0) return []
+  let end = first
+  while (end + 1 < frames.length && isTransitioning(frames[end + 1])) end += 1
+  return frames.slice(first, end + 1)
+}
+
+type WidthSamplerWindow = Window & {
+  __widths?: number[]
+  __widthSampler?: number
+}
+
+async function startWidthSampler(page: Page, selector: string): Promise<void> {
+  await page.evaluate((selector) => {
+    const state = window as WidthSamplerWindow
+    if (state.__widthSampler !== undefined) cancelAnimationFrame(state.__widthSampler)
+    state.__widths = []
+    const tick = () => {
+      const element = document.querySelector(selector)
+      if (element) state.__widths!.push(element.getBoundingClientRect().width)
+      state.__widthSampler = requestAnimationFrame(tick)
+    }
+    tick()
+  }, selector)
+}
+
+async function stopWidthSampler(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const state = window as WidthSamplerWindow
+    if (state.__widthSampler !== undefined) cancelAnimationFrame(state.__widthSampler)
+    state.__widthSampler = undefined
+    return state.__widths ?? []
+  })
+}
+
+// 从 CSSOM 读 @keyframes 的起点值：keyframes 动画没有「过渡参数」可断言，
+// 但 from 值本身就是位移量级，读规则比跑一遍动画再采样稳。
+async function readKeyframes(page: Page, name: string): Promise<Array<{ keyText: string, opacity: string, transform: string }>> {
+  return page.evaluate((name) => {
+    for (const sheet of Array.from(document.styleSheets)) {
+      let rules: CSSRuleList
+      try {
+        rules = sheet.cssRules
+      } catch {
+        continue
+      }
+      for (const rule of Array.from(rules)) {
+        // 注意用 rule.type 而不是 instanceof：页面里拿到的规则来自样式表自己的 realm，
+        // instanceof CSSKeyframesRule 在这里恒为 false（踩过一次，读回来永远是空数组）。
+        if (rule.type === CSSRule.KEYFRAMES_RULE && (rule as CSSKeyframesRule).name === name) {
+          return Array.from((rule as CSSKeyframesRule).cssRules).map((keyframe) => {
+            const style = (keyframe as CSSKeyframeRule).style
+            return { keyText: keyframe.keyText, opacity: style.opacity, transform: style.transform }
+          })
+        }
+      }
+    }
+    return []
+  }, name)
+}
+test.describe('位移放大与弹簧落地（票 07）', () => {
+  test.describe('进场与退场的计算样式', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.goto('/')
+      await expect
+        .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+        .not.toBe('rgba(0, 0, 0, 0)')
+    })
+
+    for (const testCase of motionEnterCases) {
+      test(testCase.name + ' 的进场位移与缩放落在规格量级，弹簧档位正确', async ({ page }) => {
+        const reading = await readMotionState(page, testCase.html, testCase.target)
+        expect(reading.properties, testCase.name + ' 的过渡属性应显式列出 opacity 与 transform').toBe('opacity, transform')
+        expect(reading.translateY, testCase.name + ' 的进场位移').toBeCloseTo(testCase.translateY, 1)
+        expect(reading.scale, testCase.name + ' 的进场缩放').toBeCloseTo(testCase.scale, 2)
+        expect(reading.opacity, testCase.name + ' 的进场起点应完全透明').toBe(0)
+        if (testCase.springDuration) {
+          expect(reading.transformTiming.startsWith('linear('), testCase.name + ' 的 transform 应走弹簧（linear(...)）').toBe(true)
+          expect(reading.transformDuration, testCase.name + ' 的弹簧时长').toBe(testCase.springDuration)
+        } else {
+          expect(reading.transformTiming.startsWith('linear('), testCase.name + ' 是高频面，不应套弹簧').toBe(false)
+        }
+      })
+    }
+
+    for (const testCase of motionLeaveCases) {
+      test(testCase.name + ' 的退场沿进入方向返回，且不套弹簧', async ({ page }) => {
+        const reading = await readMotionState(page, testCase.html, testCase.target)
+        expect(reading.properties).toBe('opacity, transform')
+        expect(reading.translateY, testCase.name + ' 的退场终点应与进场起点同值（沿进入方向返回）').toBeCloseTo(testCase.translateY, 1)
+        expect(reading.scale).toBeCloseTo(testCase.scale, 2)
+        expect(reading.opacity, testCase.name + ' 的退场终点应完全透明').toBe(0)
+        expect(reading.transformTiming.startsWith('linear('), testCase.name + ' 的退场不应套弹簧').toBe(false)
+        expect(reading.transformTiming, testCase.name + ' 的退场曲线应与规格一致').toBe(testCase.timing)
+        expect(reading.transformDuration, testCase.name + ' 的退场应走 exit 档').toBe(testCase.duration)
+      })
+    }
+
+    test('每个套弹簧的面：位移 × 过冲率 ≤ 4px（过冲的绝对像素封顶）', async ({ page }) => {
+      // 过冲率直接从 tokens.css 的曲线里取峰值，不在这里抄一份数值：
+      // 以后有人手改曲线，这条会跟着变。
+      const peaks = await page.evaluate(() => {
+        const peak = (name: string) => {
+          const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+          return Math.max(...value.slice('linear('.length, -1).split(',').map((sample) => Number(sample.trim())))
+        }
+        return {
+          subtle: peak('--motion-spring-subtle'),
+          snappy: peak('--motion-spring-snappy'),
+          bouncy: peak('--motion-spring-bouncy'),
+        }
+      })
+      const faces = [
+        { name: '锚定浮层', displacement: 8, tier: 'snappy' as const },
+        { name: '居中弹层', displacement: 16, tier: 'snappy' as const },
+        { name: 'Toast', displacement: 12, tier: 'snappy' as const },
+        { name: '戳一下提示（强调动作）', displacement: 12, tier: 'bouncy' as const },
+        { name: '普通列表', displacement: 8, tier: 'snappy' as const },
+        { name: '成员栏（264px）', displacement: 264, tier: 'subtle' as const },
+      ]
+      for (const face of faces) {
+        const overshoot = face.displacement * (peaks[face.tier] - 1)
+        expect(overshoot, face.name + ' 的过冲应 ≤ 4px（' + face.displacement + ' × ' + face.tier + '）').toBeLessThanOrEqual(4)
+      }
+      // 反向钉一条：264px 的成员栏换成 snappy 就是 21.9px —— 大位移面只能 subtle 的原因。
+      expect(264 * (peaks.snappy - 1)).toBeGreaterThan(4)
+    })
+  })
+  test.describe('真实进场采样（逐帧读 transform 矩阵）', () => {
+    // 计算样式与 CSSOM 断言都要先有样式表；依赖登录的用例随后自己再 loginMotionShell。
+    test.beforeEach(async ({ page }) => {
+      await page.goto('/')
+      await expect
+        .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+        .not.toBe('rgba(0, 0, 0, 0)')
+    })
+
+    test('锚定浮层：进场首帧 8px / 96%，过冲 ≤ 4px，退场不套弹簧', async ({ page, isMobile }) => {
+      test.skip(isMobile, '账户菜单只在桌面布局可达')
+      await loginMotionShell(page)
+      await startMotionSampler(page, '#account-menu')
+      await page.getByTitle('用户账户').click()
+      await expect(page.locator('#account-menu')).toBeVisible()
+      await page.waitForTimeout(600)
+      const frames = enteringFrames(await stopMotionSampler(page))
+      expect(frames.length, '应采到进场帧').toBeGreaterThan(2)
+      const peak = Math.max(...frames.map((frame) => Math.abs(frame.translateY)))
+      // 5px（旧值）会被这条挡下：那是「读不出来」的量级。
+      expect(peak, '进场位移峰值应到 8px').toBeGreaterThan(7)
+      expect(peak, '进场位移不应超过规格量级').toBeLessThanOrEqual(8.5)
+      const minScale = Math.min(...frames.map((frame) => frame.scale))
+      expect(minScale, '进场首帧应缩到 96%').toBeLessThanOrEqual(0.965)
+      expect(minScale, '缩放不应低于规格量级').toBeGreaterThanOrEqual(0.95)
+      expect(overshootPx(frames), '整段进场的过冲应 ≤ 4px').toBeLessThanOrEqual(4)
+      expect(frames[0].transformTiming.startsWith('linear('), '进场的 transform 应走弹簧').toBe(true)
+      expect(frames[0].transformDuration).toBe('0.405s')
+
+      // 退场：同一组 from/to 值，但走 exit 档 + ease-in，一个弹簧都不能有。
+      await startMotionSampler(page, '#account-menu')
+      await page.getByTitle('用户账户').click()
+      await page.waitForTimeout(300)
+      const leaving = (await stopMotionSampler(page)).filter(isTransitioning)
+      expect(leaving.length, '应采到退场帧').toBeGreaterThan(0)
+      expect(leaving.every((frame) => !frame.transformTiming.startsWith('linear(')), '退场不应套弹簧').toBe(true)
+      expect(leaving[0].transformDuration, '退场应走 exit 档').toBe('0.12s')
+    })
+
+    test('居中弹层：进场首帧 16px / 96%，过冲 ≤ 4px', async ({ page, isMobile }) => {
+      test.skip(isMobile, '用户设置入口在桌面布局上')
+      await loginMotionShell(page)
+      await startMotionSampler(page, '.modal-backdrop', '.settings-panel')
+      await page.getByTitle('用户设置').click()
+      await expect(page.getByRole('dialog', { name: '用户设置' })).toBeVisible()
+      await page.waitForTimeout(700)
+      const frames = enteringFrames(await stopMotionSampler(page))
+      expect(frames.length, '应采到进场帧').toBeGreaterThan(3)
+      const peak = Math.max(...frames.map((frame) => Math.abs(frame.translateY)))
+      expect(peak, '进场位移峰值应到 16px').toBeGreaterThan(14)
+      expect(peak, '进场位移不应超过规格量级').toBeLessThanOrEqual(17)
+      const minScale = Math.min(...frames.map((frame) => frame.scale))
+      expect(minScale, '面板进场应缩到 96%').toBeLessThanOrEqual(0.965)
+      expect(overshootPx(frames), '16px × 8.3% = 1.33px，实测过冲应 ≤ 4px').toBeLessThanOrEqual(4)
+      expect(frames[0].transformTiming.startsWith('linear('), '面板进场的 transform 应走弹簧').toBe(true)
+    })
+
+    test('Toast：进场首帧 12px / 96%，过冲 ≤ 4px', async ({ page, isMobile }) => {
+      test.skip(isMobile, '频道右键菜单只在桌面布局可达')
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+      await loginMotionShell(page)
+      await startMotionSampler(page, '.action-toast')
+      await showCopyToast(page)
+      await expect(page.locator('.action-toast')).toHaveCount(1)
+      await page.waitForTimeout(700)
+      const frames = enteringFrames(await stopMotionSampler(page))
+      expect(frames.length, '应采到进场帧').toBeGreaterThan(2)
+      const peak = Math.max(...frames.map((frame) => Math.abs(frame.translateY)))
+      expect(peak, '进场位移峰值应到 12px').toBeGreaterThan(10)
+      expect(peak, '进场位移不应超过规格量级').toBeLessThanOrEqual(12.6)
+      const minScale = Math.min(...frames.map((frame) => frame.scale))
+      expect(minScale, 'Toast 进场应缩到 96%').toBeLessThanOrEqual(0.965)
+      expect(overshootPx(frames), '12px × 8.3% = 1.0px，实测过冲应 ≤ 4px').toBeLessThanOrEqual(4)
+      expect(frames[0].transformDuration).toBe('0.405s')
+    })
+
+    test('成员栏（264px）：展开走 subtle 弹簧，实测过冲 ≤ 4px；收起是退场，不套弹簧', async ({ page, isMobile }) => {
+      test.skip(isMobile, '264px 的成员栏列只在桌面布局存在')
+      await loginMotionShell(page)
+      const shell = page.locator('.app-shell')
+      const toggle = page.locator('.member-toggle')
+      await expect(toggle).toBeVisible()
+
+      const readShellTransition = () => shell.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return { duration: style.transitionDuration.split(',')[0].trim(), timing: style.transitionTimingFunction.split(',')[0].trim() }
+      })
+
+      // 展开态（类不在）读到的就是进场那一路：264px 的大位移面，只允许 subtle。
+      const expand = await readShellTransition()
+      expect(expand.timing.startsWith('linear('), '成员栏展开应走弹簧').toBe(true)
+      expect(expand.duration, '264px 大位移面只能用 subtle（390ms）').toBe('0.39s')
+
+      await toggle.click()
+      await expect(page.locator('.app-shell.members-collapsed')).toHaveCount(1)
+      await page.waitForTimeout(500)
+      const collapse = await readShellTransition()
+      expect(collapse.timing.startsWith('linear('), '收起是退场，不套弹簧').toBe(false)
+      expect(collapse.duration, '退场走 exit 档').toBe('0.16s')
+
+      // 展开过程逐帧量宽度：264px 的轨道只允许 subtle 的 3.96px 过冲。
+      await startWidthSampler(page, '.app-shell > .member-list')
+      await toggle.click()
+      await expect(page.locator('.app-shell.members-collapsed')).toHaveCount(0)
+      await page.waitForTimeout(700)
+      const widths = await stopWidthSampler(page)
+      const settled = widths[widths.length - 1]
+      const peak = Math.max(...widths)
+      expect(settled, '成员栏展开后应回到 264px').toBeCloseTo(264, 0)
+      expect(peak - 264, '展开过冲应 ≤ 4px（264 × 1.5% = 3.96px）').toBeLessThanOrEqual(4)
+      expect(peak - 264, '展开应真有弹簧过冲，否则等于没套弹簧').toBeGreaterThan(0.5)
+    })
+
+    test('内容切换：100ms 预算不变，位移放大到 8px 且换成 snappy 曲线', async ({ page }) => {
+      const frames = await readKeyframes(page, 'motion-content-in')
+      const from = frames.find((frame) => frame.keyText === 'from') ?? frames[0]
+      expect(from, '应能读到 motion-content-in 的起点帧').toBeDefined()
+      expect(from.transform, '内容切换的进场位移').toBe('translateY(8px)')
+      expect(from.opacity).toBe('0')
+      const animation = await page.evaluate(() => {
+        const host = document.createElement('div')
+        host.style.cssText = 'position: fixed; left: 0; top: 0; z-index: -1; pointer-events: none'
+        host.innerHTML = '<section class="motion-content-in">内容</section>'
+        document.body.append(host)
+        const style = getComputedStyle(host.firstElementChild!)
+        const reading = { name: style.animationName, duration: style.animationDuration, timing: style.animationTimingFunction }
+        host.remove()
+        return reading
+      })
+      expect(animation.name).toBe('motion-content-in')
+      expect(animation.duration, '内容切换保持 100ms 预算（设计文档「内容切换」节）').toBe('0.1s')
+      expect(animation.timing.startsWith('linear('), '小位移面用 snappy 曲线').toBe(true)
+    })
+
+    test('实时消息：仍是 4px 且不套弹簧（高频例外）', async ({ page }) => {
+      const frames = await readKeyframes(page, 'motion-message-in')
+      const from = frames.find((frame) => frame.keyText === 'from') ?? frames[0]
+      expect(from, '应能读到 motion-message-in 的起点帧').toBeDefined()
+      expect(from.transform, '实时消息的进场位移必须保持 4px').toBe('translateY(4px)')
+      const animation = await page.evaluate(() => {
+        const host = document.createElement('div')
+        host.style.cssText = 'position: fixed; left: 0; top: 0; z-index: -1; pointer-events: none'
+        host.innerHTML = '<div class="virtual-message-row live-message"><div class="message-row">消息</div></div>'
+        document.body.append(host)
+        const row = host.querySelector('.message-row')!
+        const style = getComputedStyle(row)
+        const reading = { name: style.animationName, duration: style.animationDuration, timing: style.animationTimingFunction }
+        host.remove()
+        return reading
+      })
+      expect(animation.name).toBe('motion-message-in')
+      expect(animation.duration).toBe('0.16s')
+      expect(animation.timing.startsWith('linear('), '高频面不套弹簧').toBe(false)
+    })
+
+    test('抽屉：位移是元素宽度的 100%，subtle 也会超 4px 封顶，所以不套弹簧', async ({ page }) => {
+      // 成员抽屉宽 min(300px, 86vw)（Pixel 7 上实测 300px）：300 × 1.5% = 4.5px > 4px，
+      // 三档里最小的 subtle 也超封顶，因此抽屉保持无过冲缓动。桌面 264px 的成员栏才用 subtle。
+      const animation = await page.evaluate(() => {
+        const host = document.createElement('div')
+        host.style.cssText = 'position: fixed; left: 0; top: 0; z-index: -1; pointer-events: none'
+        host.innerHTML = '<div class="drawer-scrim member-scrim motion-scrim-static motion-drawer-right-static"><div class="member-list drawer">名单</div></div>'
+        document.body.append(host)
+        const list = host.querySelector('.member-list')!
+        const style = getComputedStyle(list)
+        const reading = { name: style.animationName, duration: style.animationDuration, timing: style.animationTimingFunction, width: list.getBoundingClientRect().width }
+        host.remove()
+        return reading
+      })
+      expect(animation.name).toBe('motion-drawer-right-static-in')
+      expect(animation.timing.startsWith('linear('), '抽屉不套弹簧（300px 时 subtle 也超 4px）').toBe(false)
+      expect(animation.duration).toBe('0.22s')
+      const frames = await readKeyframes(page, 'motion-drawer-right-static-in')
+      const from = frames.find((frame) => frame.keyText === 'from') ?? frames[0]
+      expect(from.transform, '抽屉整宽滑入').toBe('translateX(100%)')
+    })
   })
 })
