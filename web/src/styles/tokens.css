@@ -52,7 +52,8 @@
      这类元素（.rail-status / .setting-toggle / .toggle-list label / .theme-mode-group button /
      .changelog-entry-button / .invite-row）hover 时用这个值替换静止底。
      它与 --active 的关系与 --hover 一致：悬停永远弱于常驻底（#222429 < #26282c）。
-     面阶整体压深一档后两者同步下移，明度关系不变。 */
+     面阶整体压深一档后两者同步下移，明度关系不变。
+     （例外：底栏的语音感应 pill 把它当静止底，见 CONTEXT.md 的「悬停层」。） */
   --hover-solid: #222429;
   --active: #26282c;
   /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
