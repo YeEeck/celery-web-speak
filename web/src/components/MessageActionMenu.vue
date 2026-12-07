@@ -67,7 +67,9 @@ onMounted(async () => {
   window.addEventListener('resize', closeOnViewportChange)
   window.addEventListener('scroll', closeOnViewportChange, true)
   await nextTick()
-  const bounds = menu.value?.getBoundingClientRect()
+  // 进场过渡会给根元素套 scale，getBoundingClientRect() 量到的是缩放后的盒子，
+  // 定位要的是布局盒子 —— 用 offsetWidth/offsetHeight（不受 transform 影响）。
+  const bounds = menu.value ? { width: menu.value.offsetWidth, height: menu.value.offsetHeight } : null
   if (!bounds) return
   const margin = 8
   left.value = Math.min(Math.max(margin, props.x), window.innerWidth - bounds.width - margin)
@@ -85,21 +87,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <nav
-      ref="menu"
-      class="message-action-menu motion-popover-static"
-      :class="{ positioned }"
-      :style="{ left: `${left}px`, top: `${top}px` }"
-      role="menu"
-      :aria-label="`消息操作`"
-      @keydown="handleKeyDown"
-    >
-      <button type="button" role="menuitem" @click="emit('copy', message)"><Clipboard :size="18" />复制文本</button>
-      <template v-if="canDelete">
-        <span class="message-action-divider" role="separator" />
-        <button type="button" role="menuitem" class="danger" @click="emit('delete', message)"><Trash2 :size="18" />删除消息</button>
-      </template>
-    </nav>
-  </Teleport>
+  <nav
+    ref="menu"
+    class="message-action-menu"
+    :class="{ positioned }"
+    :style="{ left: `${left}px`, top: `${top}px` }"
+    role="menu"
+    :aria-label="`消息操作`"
+    @keydown="handleKeyDown"
+  >
+    <button type="button" role="menuitem" @click="emit('copy', message)"><Clipboard :size="18" />复制文本</button>
+    <template v-if="canDelete">
+      <span class="message-action-divider" role="separator" />
+      <button type="button" role="menuitem" class="danger" @click="emit('delete', message)"><Trash2 :size="18" />删除消息</button>
+    </template>
+  </nav>
 </template>

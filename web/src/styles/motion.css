@@ -33,15 +33,6 @@
   transform: translateY(5px) scale(.98);
 }
 
-@keyframes motion-popover-static-in {
-  from { opacity: 0; transform: translateY(5px) scale(.98); }
-}
-
-.motion-popover-static {
-  transform-origin: top center;
-  animation: motion-popover-static-in var(--motion-float) var(--motion-ease-out);
-}
-
 .motion-popover.motion-origin-bottom,
 .motion-popover-enter-active.motion-origin-bottom,
 .motion-popover-leave-active.motion-origin-bottom {
@@ -97,22 +88,6 @@
 .motion-modal-leave-to > :is(section, div) {
   opacity: 0;
   transform: translateY(8px) scale(.985);
-}
-
-@keyframes motion-modal-backdrop-in {
-  from { background-color: transparent; }
-}
-
-@keyframes motion-modal-panel-in {
-  from { opacity: 0; transform: translateY(8px) scale(.985); }
-}
-
-.motion-modal-static {
-  animation: motion-modal-backdrop-in var(--motion-spatial) var(--motion-ease-out);
-}
-
-.motion-modal-static > :is(section, div) {
-  animation: motion-modal-panel-in var(--motion-spatial) var(--motion-ease-out);
 }
 
 .motion-scrim-enter-active,
@@ -311,9 +286,6 @@
     transform: none;
   }
 
-  .motion-modal-static,
-  .motion-modal-static > :is(section, div),
-  .motion-popover-static,
   .motion-scrim-static,
   .motion-drawer-right-static > .member-list,
   .motion-toast-static,

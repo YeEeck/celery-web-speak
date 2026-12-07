@@ -758,70 +758,93 @@ function closeChangelog() {
 
     <div id="voice-audio-root" aria-hidden="true" />
     <div id="call-audio-root" aria-hidden="true" />
-    <GuildActionMenu
-      v-if="guildActionMenu"
-      :guild="guildActionMenu.guild"
-      :is-platform-admin="app.isPlatformAdmin"
-      :x="guildActionMenu.x"
-      :y="guildActionMenu.y"
-      :align="guildActionMenu.align"
-      :trigger="guildActionMenu.trigger"
-      @close="closeGuildActionMenu"
-      @manage="openGuildAdmin"
-      @platform="openGuildPlatformManagement"
-      @leave="confirmLeaveGuild"
-    />
-    <ChannelActionMenu
-      v-if="channelActionMenu"
-      :channel="channelActionMenu.channel"
-      :unread-count="app.channelReadStates[channelActionMenu.channel.id]?.unreadCount ?? 0"
-      :can-manage="app.isGuildAdmin"
-      :x="channelActionMenu.x"
-      :y="channelActionMenu.y"
-      :trigger="channelActionMenu.trigger"
-      @close="closeChannelActionMenu"
-      @copy="copyChannelName"
-      @mark-read="markChannelRead"
-      @edit="editChannel"
-    />
-    <MessageActionMenu
-      v-if="messageActionMenu"
-      :message="messageActionMenu.message"
-      :can-delete="messageMenuCanDelete"
-      :x="messageActionMenu.x"
-      :y="messageActionMenu.y"
-      :trigger="messageActionMenu.trigger"
-      @close="closeMessageActionMenu"
-      @copy="copyMessageText"
-      @delete="deleteMenuMessage"
-    />
-    <VoiceParticipantActionMenu
-      v-if="voiceParticipantActionMenu && voiceParticipantMenuTarget"
-      :participant="voiceParticipantMenuTarget"
-      :member="voiceParticipantMenuMember"
-      :can-manage="canManageVoiceParticipant"
-      :management-pending="participantManagementPending"
-      :x="voiceParticipantActionMenu.x"
-      :y="voiceParticipantActionMenu.y"
-      :trigger="voiceParticipantActionMenu.trigger"
-      @close="closeVoiceParticipantActionMenu"
-      @server-mute="setParticipantServerMute"
-      @disconnect="disconnectVoiceParticipant"
-    />
-    <ProfileCard
-      v-if="profileCard"
-      :key="profileCard.userId"
-      :user-id="profileCard.userId"
-      :profile="profileCardData"
-      :member="profileCardMember"
-      :loading="profileCardLoading"
-      :failed="profileCardFailed"
-      :x="profileCard.x"
-      :y="profileCard.y"
-      :trigger="profileCard.trigger"
-      :is-self="profileCard.userId === app.user?.id"
-      @close="closeProfileCard"
-    />
+    <!-- 锚定浮层（票 04）：Teleport 提到这里，被包组件退回单一元素根，
+         <Transition> 放在 <Teleport> 里面（C 型，与 UserControls 的语音菜单同一形态）。
+         DOM 落点没变——仍然挂在 body 下；组件内部的触发点定位逻辑照旧。 -->
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <GuildActionMenu
+          v-if="guildActionMenu"
+          :guild="guildActionMenu.guild"
+          :is-platform-admin="app.isPlatformAdmin"
+          :x="guildActionMenu.x"
+          :y="guildActionMenu.y"
+          :align="guildActionMenu.align"
+          :trigger="guildActionMenu.trigger"
+          @close="closeGuildActionMenu"
+          @manage="openGuildAdmin"
+          @platform="openGuildPlatformManagement"
+          @leave="confirmLeaveGuild"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <ChannelActionMenu
+          v-if="channelActionMenu"
+          :channel="channelActionMenu.channel"
+          :unread-count="app.channelReadStates[channelActionMenu.channel.id]?.unreadCount ?? 0"
+          :can-manage="app.isGuildAdmin"
+          :x="channelActionMenu.x"
+          :y="channelActionMenu.y"
+          :trigger="channelActionMenu.trigger"
+          @close="closeChannelActionMenu"
+          @copy="copyChannelName"
+          @mark-read="markChannelRead"
+          @edit="editChannel"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <MessageActionMenu
+          v-if="messageActionMenu"
+          :message="messageActionMenu.message"
+          :can-delete="messageMenuCanDelete"
+          :x="messageActionMenu.x"
+          :y="messageActionMenu.y"
+          :trigger="messageActionMenu.trigger"
+          @close="closeMessageActionMenu"
+          @copy="copyMessageText"
+          @delete="deleteMenuMessage"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <VoiceParticipantActionMenu
+          v-if="voiceParticipantActionMenu && voiceParticipantMenuTarget"
+          :participant="voiceParticipantMenuTarget"
+          :member="voiceParticipantMenuMember"
+          :can-manage="canManageVoiceParticipant"
+          :management-pending="participantManagementPending"
+          :x="voiceParticipantActionMenu.x"
+          :y="voiceParticipantActionMenu.y"
+          :trigger="voiceParticipantActionMenu.trigger"
+          @close="closeVoiceParticipantActionMenu"
+          @server-mute="setParticipantServerMute"
+          @disconnect="disconnectVoiceParticipant"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <ProfileCard
+          v-if="profileCard"
+          :key="profileCard.userId"
+          :user-id="profileCard.userId"
+          :profile="profileCardData"
+          :member="profileCardMember"
+          :loading="profileCardLoading"
+          :failed="profileCardFailed"
+          :x="profileCard.x"
+          :y="profileCard.y"
+          :trigger="profileCard.trigger"
+          :is-self="profileCard.userId === app.user?.id"
+          @close="closeProfileCard"
+        />
+      </Transition>
+    </Teleport>
     <div class="action-toast-stack" role="region" aria-live="polite" aria-label="操作反馈">
       <div v-for="item in toast.toasts" :key="item.id" :class="['action-toast', 'motion-toast-static', item.type]" role="status" @mouseenter="toast.pause(item.id)" @mouseleave="toast.resume(item.id)">
         <span>{{ item.message }}</span>
@@ -842,9 +865,21 @@ function closeChangelog() {
         </span>
       </div>
     </div>
-    <AccountMenu v-if="accountMenuOpen" :trigger="accountTrigger" @close="closeAccountMenu" @settings="openProfile" @logout="openLogoutDialog" />
-    <LeaveGuildDialog v-if="leaveTarget" :guild="leaveTarget" :busy="leavingGuild" @cancel="closeLeaveGuildDialog" @confirm="leaveGuild" />
-    <LogoutDialog v-if="logoutOpen" :busy="loggingOut" :voice-joined="voice.joined" @cancel="closeLogoutDialog" @confirm="logout" />
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <AccountMenu v-if="accountMenuOpen" :trigger="accountTrigger" @close="closeAccountMenu" @settings="openProfile" @logout="openLogoutDialog" />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-modal">
+        <LeaveGuildDialog v-if="leaveTarget" :guild="leaveTarget" :busy="leavingGuild" @cancel="closeLeaveGuildDialog" @confirm="leaveGuild" />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-modal">
+        <LogoutDialog v-if="logoutOpen" :busy="loggingOut" :voice-joined="voice.joined" @cancel="closeLogoutDialog" @confirm="logout" />
+      </Transition>
+    </Teleport>
     <Transition name="motion-modal">
       <ProfilePanel
         v-if="profileOpen"
@@ -866,6 +901,10 @@ function closeChangelog() {
     <Transition name="motion-modal">
       <ChangelogModal v-if="changelogOpen" @close="closeChangelog" />
     </Transition>
-    <CallOverlay v-if="voice.callOverlayOpen" />
+    <Teleport to="body">
+      <Transition name="motion-modal">
+        <CallOverlay v-if="voice.callOverlayOpen" />
+      </Transition>
+    </Teleport>
   </main>
 </template>

@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { createGuildMember, deletePlatformUser, firstJoinedGuildID, type TestAccount } from './api-helpers'
 
 const username = process.env.E2E_USERNAME ?? 'admin'
 const password = process.env.E2E_PASSWORD ?? 'admin-password-123'
@@ -448,3 +449,484 @@ type ModalSamplerWindow = Window & {
   __modalLeaveStarted?: boolean
   __modalTarget?: Element
 }
+
+// ── 锚定浮层退场（票 04）────────────────────────────────────────────────────
+//
+// 这 9 个浮层的根节点原来是 <Teleport>：把 <Transition> 套在「根是 Teleport」的组件外面
+// 只会进场、不会退场——关闭时元素同步消失，只留一条容易被忽略的开发警告（A 型）。
+// 票 04 把 <Teleport> 提到 AppShell，被包组件退回单一元素根，<Transition> 落在
+// Teleport 里面（C 型，与 UserControls 的语音设备/降噪菜单同一形态）。
+//
+// 断言口径与上一票一致：只断言外部可观察行为——进场结束后能接点击、关闭后元素在退场
+// 期间仍在 DOM 且不接点击、过渡结束后才移除；「真的在动」用逐帧采到的计算透明度中间值
+// 判定。不断言动画帧序、时长或曲线。
+
+const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8080'
+const NON_ELEMENT_ROOT_WARNING = /non-element root node|cannot be animated/
+
+type OverlayFrame = {
+  inDocument: boolean
+  // 进场/退场真正被淡的是哪个元素：锚定浮层淡根节点本身，弹层式浮层淡里面的面板。
+  // 取两者更小的计算透明度，两类浮层就共用同一个「正在淡」判据。
+  fade: number
+  pointerEvents: string
+}
+
+type OverlayTrace = { frames: OverlayFrame[], closeMark: number }
+
+type OverlaySamplerWindow = Window & {
+  __overlayFrames?: OverlayFrame[]
+  __overlaySampler?: number
+  __overlayCloseMark?: number
+}
+
+type OverlayCase = {
+  name: string
+  selector: string
+  open: (page: Page) => Promise<void>
+  close: (page: Page) => Promise<void>
+}
+
+function collectConsole(page: Page): string[] {
+  const messages: string[] = []
+  page.on('console', (message) => messages.push(message.text()))
+  return messages
+}
+
+function nonElementRootWarnings(messages: string[]): string[] {
+  return messages.filter((text) => NON_ELEMENT_ROOT_WARNING.test(text))
+}
+
+async function loginMotionShell(page: Page, account: { username: string, password: string } = { username, password }) {
+  await page.goto(baseURL)
+  await page.getByLabel('登录名').fill(account.username)
+  await page.getByLabel('密码').fill(account.password)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '文字聊天', exact: true })).toBeVisible()
+  const changelog = page.getByRole('dialog', { name: '更新日志' })
+  if (await changelog.isVisible()) await changelog.getByTitle('关闭').click()
+  await expect(changelog).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+}
+
+async function readOverlayState(page: Page, selector: string): Promise<string> {
+  return page.evaluate((selector) => {
+    const root = document.querySelector(selector)
+    if (!root) return 'missing'
+    const child = root.firstElementChild
+    const fade = Math.min(
+      Number.parseFloat(getComputedStyle(root).opacity),
+      child ? Number.parseFloat(getComputedStyle(child).opacity) : 1,
+    )
+    return `${getComputedStyle(root).pointerEvents}|${fade.toFixed(3)}`
+  }, selector)
+}
+
+async function expectOverlayReady(page: Page, selector: string, name: string) {
+  await expect(page.locator(selector)).toBeVisible()
+  await expect.poll(() => readOverlayState(page, selector), { message: `${name} 进场应停在终态（不透明且可接点击）` }).toBe('auto|1.000')
+}
+
+async function hitTestInside(page: Page, selector: string): Promise<boolean> {
+  return page.evaluate((selector) => {
+    const root = document.querySelector(selector)
+    if (!root) return false
+    const box = root.getBoundingClientRect()
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    return hit !== null && root.contains(hit)
+  }, selector)
+}
+
+// 在渲染进程里逐帧采样：从浮层第一次出现（还没打开就能开始等）一直采到它被移除。
+// 采样探针只活在测试里，函数必须定义在 page.evaluate 内部。
+async function startOverlayWatcher(page: Page, selector: string): Promise<void> {
+  await page.evaluate((selector) => {
+    const state = window as OverlaySamplerWindow
+    if (state.__overlaySampler !== undefined) cancelAnimationFrame(state.__overlaySampler)
+    state.__overlayFrames = []
+    state.__overlayCloseMark = -1
+    let target: Element | null = null
+    const readOpacity = (element: Element): number => Number.parseFloat(getComputedStyle(element).opacity)
+    const tick = () => {
+      const frames = state.__overlayFrames!
+      if (target === null) {
+        const found = document.querySelector(selector)
+        if (found) {
+          target = found
+          target.setAttribute('data-motion-probe', '')
+        }
+      }
+      if (target !== null) {
+        if (target.isConnected) {
+          const child = target.firstElementChild
+          frames.push({
+            inDocument: true,
+            fade: Math.min(readOpacity(target), child ? readOpacity(child) : 1),
+            pointerEvents: getComputedStyle(target).pointerEvents,
+          })
+        } else {
+          frames.push({ inDocument: false, fade: Number.NaN, pointerEvents: '' })
+        }
+      }
+      state.__overlaySampler = requestAnimationFrame(tick)
+    }
+    tick()
+  }, selector)
+}
+
+async function markOverlayClose(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = window as OverlaySamplerWindow
+    state.__overlayCloseMark = state.__overlayFrames?.length ?? 0
+  })
+}
+
+async function stopOverlayWatcher(page: Page): Promise<OverlayTrace> {
+  return page.evaluate(() => {
+    const state = window as OverlaySamplerWindow
+    if (state.__overlaySampler !== undefined) cancelAnimationFrame(state.__overlaySampler)
+    state.__overlaySampler = undefined
+    document.querySelectorAll('[data-motion-probe]').forEach((element) => element.removeAttribute('data-motion-probe'))
+    return { frames: state.__overlayFrames ?? [], closeMark: state.__overlayCloseMark ?? -1 }
+  })
+}
+
+async function runOverlayCase(page: Page, overlayCase: OverlayCase): Promise<void> {
+  await startOverlayWatcher(page, overlayCase.selector)
+  await overlayCase.open(page)
+  await expectOverlayReady(page, overlayCase.selector, overlayCase.name)
+
+  // Teleport 上提到 AppShell 之后，DOM 落点必须还在 body 下（组件内部不再自己搬）。
+  expect(
+    await page.evaluate((selector) => document.querySelector(selector)?.parentElement?.tagName ?? '', overlayCase.selector),
+    `${overlayCase.name} 仍应挂在 body 下`,
+  ).toBe('BODY')
+
+  // 进场结束后可点击：浮层中心点命中的元素必须落在浮层内部。
+  expect(await hitTestInside(page, overlayCase.selector), `${overlayCase.name} 进场结束后应能接点击`).toBe(true)
+  const box = await page.locator(overlayCase.selector).boundingBox()
+  if (!box) throw new Error(`${overlayCase.name} 没有布局盒`)
+
+  await markOverlayClose(page)
+  await overlayCase.close(page)
+
+  // 退场期间点它自己原本所在的位置：不应再命中这张浮层。
+  const hitDuringLeave = await page.evaluate(async ({ x, y }: { x: number, y: number }) => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+    const element = document.elementFromPoint(x, y)
+    return element !== null && element.closest('[data-motion-probe]') !== null
+  }, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+
+  await page.waitForTimeout(700)
+  const trace = await stopOverlayWatcher(page)
+  expect(hitDuringLeave, `${overlayCase.name} 退场期间不应再收到点击`).toBe(false)
+
+  const entering = trace.frames.slice(0, Math.max(trace.closeMark, 0)).filter((frame) => frame.inDocument)
+  expect(entering.length, `${overlayCase.name} 应采到进场帧`).toBeGreaterThan(2)
+  expect(
+    entering.some((frame) => frame.fade > 0.02 && frame.fade < 0.98),
+    `${overlayCase.name} 进场应经过中间透明度，而不是同步出现`,
+  ).toBe(true)
+  expect(entering[entering.length - 1].fade, `${overlayCase.name} 进场应停在完全不透明`).toBeCloseTo(1, 2)
+
+  const afterClose = trace.frames.slice(Math.max(trace.closeMark, 0))
+  const leaveStart = afterClose.findIndex((frame) => frame.inDocument && (frame.pointerEvents === 'none' || frame.fade < 0.999))
+  expect(leaveStart, `${overlayCase.name} 关闭后应进入退场，元素仍在文档里`).toBeGreaterThanOrEqual(0)
+  const leaving = afterClose.slice(leaveStart).filter((frame) => frame.inDocument)
+  expect(leaving.length, `${overlayCase.name} 退场应跨越多帧，元素不能同步消失`).toBeGreaterThan(1)
+  expect(leaving.every((frame) => frame.pointerEvents === 'none'), `${overlayCase.name} 退场一开始就应停止接收点击`).toBe(true)
+  expect(
+    leaving.some((frame) => frame.fade > 0.02 && frame.fade < 0.98),
+    `${overlayCase.name} 退场期间应真的在变淡`,
+  ).toBe(true)
+  const removedAt = afterClose.findIndex((frame) => !frame.inDocument)
+  expect(removedAt, `${overlayCase.name} 过渡结束后元素才从 DOM 移除`).toBeGreaterThan(leaveStart)
+  expect(afterClose[afterClose.length - 1].inDocument, `${overlayCase.name} 移除后不应重新出现`).toBe(false)
+  await expect(page.locator(overlayCase.selector)).toHaveCount(0)
+}
+
+// 个人资料卡与通话浮层都需要一个「不是自己」的同服成员：用平台 API 造一个，
+// 用例结束删掉（与 poke.spec / call.spec 同一路径）。
+const motionMember: { account: TestAccount, userId: number, guildId: number } = {
+  account: { username: '', displayName: '', password: 'motion-member-password' },
+  userId: 0,
+  guildId: 0,
+}
+
+const overlayCases: OverlayCase[] = [
+  {
+    name: '账户菜单',
+    selector: '#account-menu',
+    async open(page) {
+      await page.getByTitle('用户账户').click()
+    },
+    async close(page) {
+      await page.getByTitle('用户账户').click()
+    },
+  },
+  {
+    name: '服务器操作菜单',
+    selector: '.guild-action-menu',
+    async open(page) {
+      await page.getByTitle('服务器操作').click()
+    },
+    async close(page) {
+      await page.getByTitle('服务器操作').click()
+    },
+  },
+  {
+    name: '频道操作菜单',
+    selector: '.channel-action-menu',
+    async open(page) {
+      await page.locator('.channel-scroll > .channel-row').first().click({ button: 'right' })
+    },
+    async close(page) {
+      await page.keyboard.press('Escape')
+    },
+  },
+  {
+    name: '消息操作菜单',
+    selector: '.message-action-menu',
+    async open(page) {
+      const row = page.locator('.message-row').last()
+      // 先滚到可见再右键：滚动本身会触发菜单的「视口变化即关闭」，不能和真正的打开叠在一起。
+      await row.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+      await row.click({ button: 'right' })
+    },
+    async close(page) {
+      await page.keyboard.press('Escape')
+    },
+  },
+  {
+    name: '个人信息卡片',
+    selector: '.profile-card',
+    async open(page) {
+      const row = page.locator('.member-row', { hasText: motionMember.account.displayName }).first()
+      // 先滚到可见再点：成员行可能在视口外，点击会先滚动，而滚动会触发卡片的
+      // 「视口变化即关闭」，把刚打开的卡片立刻收掉。滚动必须与真正的打开分开。
+      await row.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+      await row.click()
+    },
+    async close(page) {
+      // 卡片没有焦点陷阱，关闭靠「点到自己外面」。
+      await page.locator('.channel-title').click()
+    },
+  },
+  {
+    name: '退出登录弹层',
+    selector: '.logout-backdrop',
+    async open(page) {
+      await page.getByTitle('用户账户').click()
+      await page.getByRole('menu', { name: '用户账户操作' }).getByRole('menuitem', { name: '退出登录', exact: true }).click()
+    },
+    async close(page) {
+      await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
+    },
+  },
+  {
+    name: '通话浮层',
+    selector: '.call-overlay-backdrop',
+    async open(page) {
+      // 通话信令走 HTTP + WS；这里只截 HTTP 发起与取消两条，让浮层进入「呼出中」并停在那里。
+      await page.route('**/api/calls', (route) => route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ callId: 'motion-call', state: 'ringing' }),
+      }))
+      await page.route('**/api/calls/*/cancel', (route) => route.fulfill({ status: 204 }))
+      const card = page.getByRole('dialog', { name: `${motionMember.account.displayName}的个人信息卡片` })
+      // 与「个人信息卡片」同理：先滚到可见，避免点击引起的滚动把卡片关掉。
+      const memberRow = page.locator('.member-row', { hasText: motionMember.account.displayName }).first()
+      await memberRow.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+      await memberRow.click()
+      await expect(card).toBeVisible()
+      await card.getByRole('button', { name: '语音通话' }).click()
+    },
+    async close(page) {
+      await page.getByRole('dialog', { name: '通话浮层' }).getByRole('button', { name: '取消' }).click()
+    },
+  },
+]
+
+const leaveGuildCase: OverlayCase = {
+  name: '离开服务器弹层',
+  selector: '.leave-guild-backdrop',
+  async open(page) {
+    await page.getByTitle('服务器操作').click()
+    await page.getByRole('menu', { name: /的服务器操作$/ }).getByRole('menuitem', { name: '离开服务器', exact: true }).click()
+  },
+  async close(page) {
+    await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
+  },
+}
+
+test.describe('锚定浮层退场', () => {
+  test.beforeAll(async ({ request }, testInfo) => {
+    if (testInfo.project.name.startsWith('android')) return
+    await request.post('/api/auth/login', { data: { username, password } })
+    motionMember.guildId = await firstJoinedGuildID(request)
+    const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`
+    motionMember.account.username = `motion_member_${suffix}`
+    motionMember.account.displayName = `动效成员${suffix.slice(-6)}`
+    motionMember.userId = (await createGuildMember(request, motionMember.guildId, motionMember.account)).id
+  })
+
+  test.afterAll(async ({ request }) => {
+    if (motionMember.userId === 0) return
+    await deletePlatformUser(request, motionMember.userId, motionMember.account.username)
+  })
+
+  let consoleMessages: string[] = []
+  let pageErrors: string[] = []
+
+  test.beforeEach(async ({ page }) => {
+    consoleMessages = collectConsole(page)
+    pageErrors = []
+    page.on('pageerror', (error) => pageErrors.push(error.message))
+    await loginMotionShell(page)
+  })
+
+  for (const overlayCase of overlayCases) {
+    test(`${overlayCase.name}退场期间留在 DOM 且不接点击，结束后移除`, async ({ page, isMobile }) => {
+      test.skip(isMobile, '这些入口只在桌面布局上可达')
+      await runOverlayCase(page, overlayCase)
+      expect(nonElementRootWarnings(consoleMessages), `${overlayCase.name} 不应出现「根节点无法动画」类警告`).toEqual([])
+      expect(pageErrors, `${overlayCase.name} 不应抛出运行时错误`).toEqual([])
+    })
+  }
+
+  test('离开服务器弹层退场期间留在 DOM 且不接点击，结束后移除', async ({ browser, isMobile }) => {
+    test.skip(isMobile, '服务器操作菜单在桌面布局的服务器栏')
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const memberPage = await context.newPage()
+    const messages = collectConsole(memberPage)
+    const errors: string[] = []
+    memberPage.on('pageerror', (error) => errors.push(error.message))
+    try {
+      await loginMotionShell(memberPage, motionMember.account)
+      await runOverlayCase(memberPage, leaveGuildCase)
+      expect(nonElementRootWarnings(messages), '离开服务器弹层不应出现「根节点无法动画」类警告').toEqual([])
+      expect(errors, '离开服务器弹层不应抛出运行时错误').toEqual([])
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('语音参与者操作菜单退场期间留在 DOM 且不接点击，结束后移除', async ({ browser, isMobile }) => {
+    // 这个菜单的入口要求「对方与我同在一个语音频道里」，必须有两条真实 LiveKit 会话，
+    // 因此与会话语音用例共用同一道门槛；置 E2E_LIVEKIT=1 时它真的会跑。
+    test.skip(isMobile, '语音参与者菜单只覆盖桌面端布局')
+    test.skip(process.env.E2E_LIVEKIT !== '1', '需要已运行的 LiveKit Compose 环境（与 voice.spec 同一门槛）')
+
+    const sessions: Array<{ context: BrowserContext, page: Page }> = []
+    try {
+      for (const account of [{ username, password }, motionMember.account]) {
+        const context = await browser.newContext({ permissions: ['microphone'] })
+        await context.grantPermissions(['microphone'], { origin: baseURL })
+        const page = await context.newPage()
+        sessions.push({ context, page })
+        await loginMotionShell(page, account)
+        await page.getByRole('button', { name: /^语音频道/ }).click()
+        await page.getByText('语音已连接', { exact: true }).waitFor({ timeout: 20_000 })
+      }
+
+      const adminPage = sessions[0].page
+      const memberRow = adminPage.locator('.voice-member').filter({ hasText: motionMember.account.displayName })
+      await expect(memberRow).toBeVisible({ timeout: 20_000 })
+
+      const messages = collectConsole(adminPage)
+      const errors: string[] = []
+      adminPage.on('pageerror', (error) => errors.push(error.message))
+      await runOverlayCase(adminPage, {
+        name: '语音参与者操作菜单',
+        selector: '.voice-participant-action-menu',
+        async open(page) {
+          await page.locator('.voice-member', { hasText: motionMember.account.displayName }).locator('.voice-member-main').click({ button: 'right' })
+        },
+        async close(page) {
+          await page.keyboard.press('Escape')
+        },
+      })
+      expect(nonElementRootWarnings(messages), '语音参与者菜单不应出现「根节点无法动画」类警告').toEqual([])
+      expect(errors, '语音参与者菜单不应抛出运行时错误').toEqual([])
+    } finally {
+      await Promise.allSettled(sessions.map(({ context }) => context.close()))
+    }
+  })
+
+  test('三个锚定菜单仍按触发点定位（Teleport 上提没有挪动坐标基准）', async ({ page, isMobile }) => {
+    test.skip(isMobile, '这些入口只在桌面布局上可达')
+
+    const readBox = (selector: string) => page.evaluate((selector) => {
+      const element = document.querySelector(selector)
+      if (!element) throw new Error('missing ' + selector)
+      const box = element.getBoundingClientRect()
+      return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, parent: element.parentElement?.tagName ?? '' }
+    }, selector)
+
+    // 账户菜单：挂在头像上方，左边缘比触发点内缩 8px，底边距触发点顶部 8px。
+    await page.getByTitle('用户账户').click()
+    await expectOverlayReady(page, '#account-menu', '账户菜单')
+    const accountMenu = await readBox('#account-menu')
+    const accountTrigger = await readBox('.account-trigger')
+    expect(accountMenu.parent, '浮层仍然挂在 body 下').toBe('BODY')
+    expect(Math.abs(accountMenu.bottom - (accountTrigger.top - 8))).toBeLessThanOrEqual(1)
+    expect(Math.abs(accountMenu.left - (accountTrigger.left + 8))).toBeLessThanOrEqual(1)
+    await page.getByTitle('用户账户').click()
+    await expect(page.locator('#account-menu')).toHaveCount(0)
+
+    // 服务器操作菜单：右边缘对齐触发点右边缘，上边缘压在触发点下方 4px。
+    await page.getByTitle('服务器操作').click()
+    await expectOverlayReady(page, '.guild-action-menu', '服务器操作菜单')
+    const guildMenu = await readBox('.guild-action-menu')
+    const guildTrigger = await readBox('.guild-actions-trigger')
+    expect(guildMenu.parent).toBe('BODY')
+    expect(Math.abs(guildMenu.right - guildTrigger.right)).toBeLessThanOrEqual(1)
+    expect(Math.abs(guildMenu.top - (guildTrigger.bottom + 4))).toBeLessThanOrEqual(1)
+    await page.getByTitle('服务器操作').click()
+    await expect(page.locator('.guild-action-menu')).toHaveCount(0)
+
+    // 频道操作菜单：左上角就是右键点击的位置。
+    const channelRow = page.locator('.channel-scroll > .channel-row').first()
+    const rowBox = await channelRow.boundingBox()
+    if (!rowBox) throw new Error('频道行没有布局盒')
+    await page.mouse.click(rowBox.x + 20, rowBox.y + 20, { button: 'right' })
+    await expectOverlayReady(page, '.channel-action-menu', '频道操作菜单')
+    const channelMenu = await readBox('.channel-action-menu')
+    expect(channelMenu.parent).toBe('BODY')
+    expect(Math.abs(channelMenu.left - (rowBox.x + 20))).toBeLessThanOrEqual(1)
+    expect(Math.abs(channelMenu.top - (rowBox.y + 20))).toBeLessThanOrEqual(1)
+  })
+
+  test('快速连开连关十次不崩，只呈现最新状态', async ({ page, isMobile }) => {
+    test.skip(isMobile, '账户菜单入口只在桌面布局的账户按钮上')
+    const trigger = page.getByTitle('用户账户')
+    for (let index = 0; index < 10; index += 1) {
+      await trigger.click()
+      await page.waitForTimeout(30)
+    }
+    // 偶数次切换回到关闭：最后一定要清干净，不能留下排队播放的退场实例。
+    await expect(page.locator('#account-menu')).toHaveCount(0, { timeout: 3_000 })
+    await trigger.click()
+    await expect(page.locator('#account-menu')).toHaveCount(1)
+    await expect.poll(() => readOverlayState(page, '#account-menu')).toBe('auto|1.000')
+    await trigger.click()
+    await expect(page.locator('#account-menu')).toHaveCount(0, { timeout: 3_000 })
+    await page.waitForTimeout(300)
+    await expect(page.locator('#account-menu')).toHaveCount(0)
+    expect(nonElementRootWarnings(consoleMessages), '快速连开连关不应出现「根节点无法动画」类警告').toEqual([])
+    expect(pageErrors, '快速连开连关不应抛出运行时错误').toEqual([])
+  })
+
+  test('控制台采集本身能收到「根节点无法动画」类警告（自检，证伪用）', async ({ page }) => {
+    // 这条是上面 9 条用例的证伪装置：证明 console 采集与判定真正接得上。
+    // 它主动打一条与 Vue 开发警告同形的消息，用来排除「没有警告」其实只是没人监听。
+    await page.evaluate(() => {
+      console.warn('Component inside <Transition> renders non-element root node that cannot be animated.')
+    })
+    await expect.poll(() => nonElementRootWarnings(consoleMessages).length).toBe(1)
+  })
+})

@@ -56,8 +56,10 @@ onMounted(async () => {
   window.addEventListener('resize', closeOnViewportChange)
   window.addEventListener('scroll', closeOnViewportChange, true)
   await nextTick()
+  // 进场过渡会给根元素套 scale，getBoundingClientRect() 量到的是缩放后的盒子，
+  // 定位要的是布局盒子 —— 用 offsetWidth/offsetHeight（不受 transform 影响）。
   const triggerBounds = props.trigger?.getBoundingClientRect()
-  const bounds = panel.value?.getBoundingClientRect()
+  const bounds = panel.value ? { width: panel.value.offsetWidth, height: panel.value.offsetHeight } : null
   if (!triggerBounds || !bounds) return
   const margin = 8
   const gap = 8
@@ -188,98 +190,96 @@ function remainingBan(member: User): string {
 </script>
 
 <template>
-  <Teleport to="body">
-    <section
-      ref="panel"
-      class="profile-card motion-popover-static"
-      :class="[originClass, { positioned }]"
-      :style="{ left: `${left}px`, top: `${top}px` }"
-      role="dialog"
-      :aria-label="`${profile?.displayName ?? '用户'}的个人信息卡片`"
-      @keydown="handleKeyDown"
-    >
-      <header class="profile-card-header">
-        <UserAvatar :name="profile?.displayName ?? '用户'" :size="56" :status="statusOf(props.userId)" :user="member ?? undefined" />
-        <div class="profile-card-id">
-          <strong>{{ profile?.displayName ?? '用户' }}</strong>
-          <div v-if="profile?.voiceProgress" class="profile-card-xp">
-            <div class="profile-card-xp-head">
-              <span class="profile-card-xp-level" :style="{ '--profile-level-color-progress': levelColorProgress(profile.voiceProgress) }">Lv.{{ profile.voiceProgress.level }}</span>
-              <span class="profile-card-xp-num">{{ xpIntoLevel(profile.voiceProgress) }}/{{ xpSpanForLevel(profile.voiceProgress) }}</span>
-            </div>
-            <div class="profile-card-xp-track">
-              <div class="profile-card-xp-fill" :style="{ width: xpFillPercent(profile.voiceProgress) + '%' }"></div>
-            </div>
+  <section
+    ref="panel"
+    class="profile-card"
+    :class="[originClass, { positioned }]"
+    :style="{ left: `${left}px`, top: `${top}px` }"
+    role="dialog"
+    :aria-label="`${profile?.displayName ?? '用户'}的个人信息卡片`"
+    @keydown="handleKeyDown"
+  >
+    <header class="profile-card-header">
+      <UserAvatar :name="profile?.displayName ?? '用户'" :size="56" :status="statusOf(props.userId)" :user="member ?? undefined" />
+      <div class="profile-card-id">
+        <strong>{{ profile?.displayName ?? '用户' }}</strong>
+        <div v-if="profile?.voiceProgress" class="profile-card-xp">
+          <div class="profile-card-xp-head">
+            <span class="profile-card-xp-level" :style="{ '--profile-level-color-progress': levelColorProgress(profile.voiceProgress) }">Lv.{{ profile.voiceProgress.level }}</span>
+            <span class="profile-card-xp-num">{{ xpIntoLevel(profile.voiceProgress) }}/{{ xpSpanForLevel(profile.voiceProgress) }}</span>
           </div>
-          <small>@{{ profile?.username ?? '—' }}</small>
+          <div class="profile-card-xp-track">
+            <div class="profile-card-xp-fill" :style="{ width: xpFillPercent(profile.voiceProgress) + '%' }"></div>
+          </div>
         </div>
-        <div class="profile-card-flags">
-          <span v-if="isSelf" class="profile-card-self">你</span>
-          <Crown v-else-if="member?.role === 'owner'" :size="16" class="guild-role" aria-label="服务器所有者" />
-          <ShieldCheck v-else-if="member?.role === 'admin'" :size="16" class="channel-role" aria-label="服务器管理员" />
-        </div>
-      </header>
-
-      <div v-if="callable" class="profile-card-call-row">
-        <button
-          class="profile-card-call-button"
-          type="button"
-          title="语音通话"
-          aria-label="语音通话"
-          @click="startCall"
-        >
-          <Phone :size="16" />
-        </button>
-        <button
-          v-if="pokeable"
-          class="profile-card-call-button poke"
-          :class="{ poked: pokeDone }"
-          type="button"
-          :title="pokeDone ? '已戳' : '戳一下'"
-          :aria-label="pokeDone ? '已戳' : '戳一下'"
-          :disabled="pokeBusy || pokeDone"
-          @click="poke"
-        >
-          <span v-if="pokeDone">已戳</span>
-          <Hand v-else :size="16" />
-        </button>
-        <CallBlockMenu :user-id="props.userId" />
+        <small>@{{ profile?.username ?? '—' }}</small>
       </div>
+      <div class="profile-card-flags">
+        <span v-if="isSelf" class="profile-card-self">你</span>
+        <Crown v-else-if="member?.role === 'owner'" :size="16" class="guild-role" aria-label="服务器所有者" />
+        <ShieldCheck v-else-if="member?.role === 'admin'" :size="16" class="channel-role" aria-label="服务器管理员" />
+      </div>
+    </header>
 
-      <div v-if="loading" class="profile-card-status">正在加载…</div>
-      <div v-else-if="failed || !profile" class="profile-card-status">无法查看该用户的资料</div>
-      <template v-else>
-        <section class="profile-card-block">
-          <h4>个人简介</h4>
-          <p v-if="profile.bio" class="profile-card-bio">{{ profile.bio }}</p>
-          <p v-else class="profile-card-empty">未填写简介</p>
-        </section>
-        <section class="profile-card-block">
-          <h4>平台信息</h4>
-          <dl class="profile-card-facts">
-            <div><dt>在线时长</dt><dd>{{ formatDuration(profile.onlineSecondsTotal) }}</dd></div>
-            <div><dt>账号创建</dt><dd>{{ formatDate(profile.createdAt) }}</dd></div>
-          </dl>
-        </section>
-        <section v-if="member" class="profile-card-block">
-          <h4>服务器权限信息</h4>
-          <dl class="profile-card-facts">
-            <div><dt>角色</dt><dd>{{ roleLabel(member.role) }}</dd></div>
-            <div><dt>入服时间</dt><dd>{{ formatDate(member.createdAt) }}</dd></div>
-            <div v-if="profile.voiceSecondsTotal != null"><dt>语音时长</dt><dd>{{ formatDuration(profile.voiceSecondsTotal) }}</dd></div>
-          </dl>
-          <div class="profile-card-badges">
-            <span v-if="member.voiceMuted" class="profile-card-pill danger"><MicOff :size="14" />语音禁言</span>
-            <span v-if="member.textMuted" class="profile-card-pill danger"><MessageSquareOff :size="14" />文字禁言</span>
-            <span v-if="member.permanentlyBanned" class="profile-card-pill danger"><Ban :size="14" />永久封禁</span>
-            <span v-else-if="member.temporaryBanUntil" class="profile-card-pill danger"><Ban :size="14" />临时封禁 · {{ remainingBan(member) }}</span>
-          </div>
-        </section>
-        <section v-else class="profile-card-block">
-          <h4>服务器权限信息</h4>
-          <p class="profile-card-empty">不在当前服务器或已离服</p>
-        </section>
-      </template>
-    </section>
-  </Teleport>
+    <div v-if="callable" class="profile-card-call-row">
+      <button
+        class="profile-card-call-button"
+        type="button"
+        title="语音通话"
+        aria-label="语音通话"
+        @click="startCall"
+      >
+        <Phone :size="16" />
+      </button>
+      <button
+        v-if="pokeable"
+        class="profile-card-call-button poke"
+        :class="{ poked: pokeDone }"
+        type="button"
+        :title="pokeDone ? '已戳' : '戳一下'"
+        :aria-label="pokeDone ? '已戳' : '戳一下'"
+        :disabled="pokeBusy || pokeDone"
+        @click="poke"
+      >
+        <span v-if="pokeDone">已戳</span>
+        <Hand v-else :size="16" />
+      </button>
+      <CallBlockMenu :user-id="props.userId" />
+    </div>
+
+    <div v-if="loading" class="profile-card-status">正在加载…</div>
+    <div v-else-if="failed || !profile" class="profile-card-status">无法查看该用户的资料</div>
+    <template v-else>
+      <section class="profile-card-block">
+        <h4>个人简介</h4>
+        <p v-if="profile.bio" class="profile-card-bio">{{ profile.bio }}</p>
+        <p v-else class="profile-card-empty">未填写简介</p>
+      </section>
+      <section class="profile-card-block">
+        <h4>平台信息</h4>
+        <dl class="profile-card-facts">
+          <div><dt>在线时长</dt><dd>{{ formatDuration(profile.onlineSecondsTotal) }}</dd></div>
+          <div><dt>账号创建</dt><dd>{{ formatDate(profile.createdAt) }}</dd></div>
+        </dl>
+      </section>
+      <section v-if="member" class="profile-card-block">
+        <h4>服务器权限信息</h4>
+        <dl class="profile-card-facts">
+          <div><dt>角色</dt><dd>{{ roleLabel(member.role) }}</dd></div>
+          <div><dt>入服时间</dt><dd>{{ formatDate(member.createdAt) }}</dd></div>
+          <div v-if="profile.voiceSecondsTotal != null"><dt>语音时长</dt><dd>{{ formatDuration(profile.voiceSecondsTotal) }}</dd></div>
+        </dl>
+        <div class="profile-card-badges">
+          <span v-if="member.voiceMuted" class="profile-card-pill danger"><MicOff :size="14" />语音禁言</span>
+          <span v-if="member.textMuted" class="profile-card-pill danger"><MessageSquareOff :size="14" />文字禁言</span>
+          <span v-if="member.permanentlyBanned" class="profile-card-pill danger"><Ban :size="14" />永久封禁</span>
+          <span v-else-if="member.temporaryBanUntil" class="profile-card-pill danger"><Ban :size="14" />临时封禁 · {{ remainingBan(member) }}</span>
+        </div>
+      </section>
+      <section v-else class="profile-card-block">
+        <h4>服务器权限信息</h4>
+        <p class="profile-card-empty">不在当前服务器或已离服</p>
+      </section>
+    </template>
+  </section>
 </template>
