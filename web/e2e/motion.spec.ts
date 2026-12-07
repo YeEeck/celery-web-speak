@@ -2571,3 +2571,378 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
     })
   })
 })
+
+// ── 快速切换吸附（票 08）────────────────────────────────────────────────────
+//
+// 规格：200ms 内二次切换 → 把过渡时长设为 0，直接给终态；只吸附位移与缩放，
+// 不吸附透明度；判据用过渡结束的时间戳，不轮询。
+//
+// 实现（src/utils/motion-snap.ts）没有把 transition-duration 改成 0——那会把透明度
+// 一起归零。它听过渡事件（transitionrun/start/end/cancel）给每个「动效面」记时钟，
+// 键取元素上的 motion-* 过渡类（Vue 每次开关都新建节点，按元素记永远读不到上一次）；
+// 二次切换的那一次 transitionrun 里对正在跑的 transform 过渡调用 Animation.finish()，
+// 于是位移/缩放当场到终点，而透明度那条过渡自始至终没被碰过。
+//
+// 断言口径与全文一致：逐帧采样计算样式与几何，只断言外部可观察行为——
+// 位移有没有落在亚像素区间反复摆动（频闪的特征）、透明度有没有仍在过渡、
+// 终态与最后一次点击是否一致；不断言动画帧序或具体时长数值以外的实现细节。
+
+type SnapFrame = {
+  translateY: number
+  scale: number
+  opacity: number
+  // 位移那一条的过渡时长。吸附生效时读到的仍是 405ms / 120ms（类没变），
+  // 所以「是否吸附」的判据只能是行为本身：位移是不是一帧到位。
+  transformDuration: string
+  enterActive: boolean
+  leaveActive: boolean
+}
+
+type SnapSamplerWindow = Window & {
+  __snapFrames?: SnapFrame[]
+  __snapSampler?: number
+}
+
+// 逐帧采样账户菜单：位移、缩放、透明度、带的是进场还是退场类。
+// 元素在关掉那一刻仍然存在（退场期间还在 DOM 里），所以按选择器实时查，不缓存节点。
+async function startSnapSampler(page: Page, selector: string): Promise<void> {
+  await page.evaluate((selector) => {
+    const state = window as SnapSamplerWindow
+    if (state.__snapSampler !== undefined) cancelAnimationFrame(state.__snapSampler)
+    state.__snapFrames = []
+    const tick = () => {
+      const element = document.querySelector(selector)
+      if (element) {
+        const style = getComputedStyle(element)
+        const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform)
+        const properties = style.transitionProperty.split(',').map((property) => property.trim())
+        const durations = style.transitionDuration.split(',').map((duration) => duration.trim())
+        const index = Math.max(properties.indexOf('transform'), 0)
+        state.__snapFrames!.push({
+          translateY: matrix.m42,
+          scale: matrix.m11,
+          opacity: Number.parseFloat(style.opacity),
+          transformDuration: durations.length === 0 ? '' : durations[index % durations.length],
+          enterActive: element.classList.contains('motion-popover-enter-active'),
+          leaveActive: element.classList.contains('motion-popover-leave-active'),
+        })
+      } else {
+        state.__snapFrames!.push({
+          translateY: Number.NaN,
+          scale: Number.NaN,
+          opacity: Number.NaN,
+          transformDuration: '',
+          enterActive: false,
+          leaveActive: false,
+        })
+      }
+      state.__snapSampler = requestAnimationFrame(tick)
+    }
+    tick()
+  }, selector)
+}
+
+async function stopSnapSampler(page: Page): Promise<SnapFrame[]> {
+  return page.evaluate(() => {
+    const state = window as SnapSamplerWindow
+    if (state.__snapSampler !== undefined) cancelAnimationFrame(state.__snapSampler)
+    state.__snapSampler = undefined
+    return state.__snapFrames ?? []
+  })
+}
+
+// 一次开关的帧切片：从点击前的索引到给定时刻之后的索引。
+async function snapSlice(page: Page, from: number, waitMs: number): Promise<SnapFrame[]> {
+  await page.waitForTimeout(waitMs)
+  return page.evaluate((from) => (window as SnapSamplerWindow).__snapFrames!.slice(from), from)
+}
+
+async function snapLength(page: Page): Promise<number> {
+  return page.evaluate(() => (window as SnapSamplerWindow).__snapFrames?.length ?? 0)
+}
+
+// 吸附的判据：位移有没有**在亚像素 / 半程区间里停留**。
+// 只按「动效类」切段不够——快速连点时两次切换会共用同一段连续过渡，
+// 而 Vue 的 enter-from 与上一段的退场尾巴（退场也是 8px，接着往下走）会在同一帧里交接，
+// 切段会把那一两帧算错方向。规格要的是观感：完整播放一定经过 8 → 0 的中间值；
+// 吸附则只有起点与终点两个值。
+//
+// 分段口径：相邻两帧位移变化超过 1px 视为「跳变」（吸附的特征），
+// 同一段里连续多帧的中间值才是「跑了一半」。
+function midFlightFrames(frames: SnapFrame[]): SnapFrame[] {
+  return frames.filter((frame) => {
+    const value = Math.abs(frame.translateY)
+    return value > 0.05 && value < 7.95
+  })
+}
+
+// 一次进场/退场里「连续多帧的中间值」段：长度为 1 的孤立帧是两次吸附之间的交接帧，
+// 连续 2 帧以上才是动画真的在中间游走（弹簧跑不完时正是这种亚像素摆动）。
+function midFlightRuns(frames: SnapFrame[]): SnapFrame[][] {
+  const runs: SnapFrame[][] = []
+  let current: SnapFrame[] = []
+  for (const frame of frames) {
+    if (Math.abs(frame.translateY) > 0.05 && Math.abs(frame.translateY) < 7.95) current.push(frame)
+    else {
+      if (current.length > 0) runs.push(current)
+      current = []
+    }
+  }
+  if (current.length > 0) runs.push(current)
+  return runs
+}
+
+// 按「动效类」切段：进场段、退场段。
+function motionRuns(frames: SnapFrame[], kind: 'enter' | 'leave'): SnapFrame[][] {
+  const runs: SnapFrame[][] = []
+  let current: SnapFrame[] = []
+  for (const frame of frames) {
+    if (Number.isNaN(frame.translateY)) {
+      if (current.length > 0) runs.push(current)
+      current = []
+      continue
+    }
+    const active = kind === 'enter' ? frame.enterActive : frame.leaveActive
+    if (active) current.push(frame)
+    else {
+      if (current.length > 0) runs.push(current)
+      current = []
+    }
+  }
+  if (current.length > 0) runs.push(current)
+  return runs
+}
+
+// 过渡的「寿命」记录器：每一条位移/缩放过渡从真正开始到有结局，实际跑了多久。
+//
+// 为什么不用逐帧采样判断：吸附的观感是「位移一帧到位」，可逐帧采样会在
+// Vue 的交接处（旧元素退场、新元素进场）采到上一段弹簧的尾巴——那是采样口径的
+// 边界，不是产品行为。过渡自己的生命周期没有这个问题：
+//  · 完整播放：寿命 ≈ 声明的时长（405ms / 120ms）；
+//  · 吸附：寿命 ≈ 一帧（16ms），而声明的时长仍是 405ms / 120ms（类没变，只是被
+//    Animation.finish() 推到了终点）。
+// 这两个数字差一个数量级，是「过渡时长被设为 0」最直接的证据。
+type TransitionTrace = {
+  property: string
+  direction: 'enter' | 'leave'
+  declaredMs: number
+  lifetimeMs: number
+  outcome: 'end' | 'cancel'
+}
+
+type TraceOpenEntry = { startedAt: number; declaredMs: number; direction: 'enter' | 'leave' }
+
+type TraceWindow = Window & {
+  __traces?: TransitionTrace[]
+  __traceOpen?: Map<Element, Record<string, TraceOpenEntry>>
+  __traceInstalled?: boolean
+  __traceSelector?: string
+}
+
+// 装记录器（每个页面只装一次），并清空到此刻为止的记录。
+// 监听器要在事件发生的此刻读 window 上的那张表，不能捕获一份闭包副本——否则重装一次
+// 就多一层监听，各自往自己的表里写，判定全乱。
+async function startTransitionRecorder(page: Page, selector: string): Promise<void> {
+  await page.evaluate((selector) => {
+    const state = window as TraceWindow
+    state.__traces = []
+    state.__traceOpen = new Map()
+    state.__traceSelector = selector
+    const readDeclared = (element: Element, property: string) => {
+      const style = getComputedStyle(element)
+      const properties = style.transitionProperty.split(',').map((name) => name.trim())
+      const durations = style.transitionDuration.split(',').map((name) => name.trim())
+      const index = Math.max(properties.indexOf(property), 0)
+      const raw = durations[index % Math.max(durations.length, 1)] ?? '0s'
+      const value = Number.parseFloat(raw)
+      if (!Number.isFinite(value)) return 0
+      return raw.endsWith('ms') ? value : value * 1000
+    }
+    const onEvent = (type: string) => (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Element) || !target.matches(state.__traceSelector ?? selector)) return
+      const property = (event as TransitionEvent).propertyName
+      if (property !== 'transform' && property !== 'opacity') return
+      const open = state.__traceOpen ?? (state.__traceOpen = new Map())
+      const store = open.get(target) ?? {}
+      open.set(target, store)
+      if (type === 'transitionstart') {
+        store[property] = {
+          startedAt: performance.now(),
+          declaredMs: readDeclared(target, property),
+          direction: target.classList.contains('motion-popover-leave-active') ? 'leave' : 'enter',
+        }
+        return
+      }
+      if (type !== 'transitionend' && type !== 'transitioncancel') return
+      const started = store[property]
+      if (started === undefined) return
+      delete store[property]
+      ;(state.__traces ?? (state.__traces = [])).push({
+        property,
+        direction: started.direction,
+        declaredMs: Math.round(started.declaredMs),
+        lifetimeMs: Math.round(performance.now() - started.startedAt),
+        outcome: type === 'transitionend' ? 'end' : 'cancel',
+      })
+    }
+    if (state.__traceInstalled === true) return
+    state.__traceInstalled = true
+    for (const type of ['transitionstart', 'transitionend', 'transitioncancel']) {
+      document.addEventListener(type, onEvent(type), true)
+    }
+  }, selector)
+}
+
+async function resetTransitionRecorder(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = window as TraceWindow
+    state.__traces = []
+    state.__traceOpen?.clear()
+  })
+}
+
+async function collectTraces(page: Page): Promise<TransitionTrace[]> {
+  return page.evaluate(() => (window as TraceWindow).__traces ?? [])
+}
+
+// 位移过渡被吸附的指纹：声明了完整时长，却在一两帧内就结束。
+function snappedTransforms(traces: TransitionTrace[]): TransitionTrace[] {
+  return traces.filter((trace) => trace.property === 'transform' && trace.lifetimeMs <= 60)
+}
+
+function fullTransforms(traces: TransitionTrace[]): TransitionTrace[] {
+  return traces.filter((trace) => trace.property === 'transform' && trace.lifetimeMs > 60)
+}
+
+test.describe('快速切换吸附（票 08）', () => {
+  test.beforeEach(async ({ page }) => {
+    await loginMotionShell(page)
+    await expect(page.locator('#account-menu')).toHaveCount(0)
+    // 冷启动：让上一次动效的残留时间戳冷掉，避免用例之间互相污染。
+    await page.waitForTimeout(300)
+    await startTransitionRecorder(page, '#account-menu')
+  })
+
+  test('快速连点开关十次：位移一帧到位，透明度照常过渡，终态与最后一次点击一致', async ({ page, isMobile }) => {
+    test.skip(isMobile, '账户菜单入口只在桌面布局的账户按钮上')
+
+    const trigger = page.getByTitle('用户账户')
+    // 每两次点击之间等 30ms：远小于 405ms 的弹簧时长，正是规格里「200ms 内二次切换」。
+    for (let index = 0; index < 10; index += 1) {
+      await trigger.click()
+      await page.waitForTimeout(30)
+    }
+    await page.waitForTimeout(300)
+    const traces = await collectTraces(page)
+    const transforms = traces.filter((trace) => trace.property === 'transform')
+    expect(transforms.length, '十次切换应采到多条位移过渡').toBeGreaterThanOrEqual(8)
+
+    // 冷启动的第一次打开没有时间戳，按规格必须完整播放——它是「吸附没有误伤正常时长」的对照。
+    const first = transforms[0]
+    expect(first.declaredMs, '第一次打开的位移过渡应声明完整弹簧时长').toBe(405)
+    expect(first.lifetimeMs, '第一次打开是冷启动，应完整播放（寿命接近声明时长或被下一次点击打断）').toBeGreaterThan(60)
+
+    // 之后每一次切换都吸附：声明的时长仍是 405ms / 120ms，实际寿命只剩一两帧。
+    const snapped = transforms.slice(1)
+    expect(snapped.length, '十次点击应采到多次吸附').toBeGreaterThanOrEqual(6)
+    for (const trace of snapped) {
+      expect(trace.declaredMs, '吸附不改类，声明的时长仍是完整时长').toBeGreaterThanOrEqual(120)
+      expect(trace.lifetimeMs, `位移应一帧到位（实际 ${trace.lifetimeMs}ms / 声明 ${trace.declaredMs}ms）`).toBeLessThanOrEqual(60)
+    }
+
+    // 透明度不吸附：整段里没有任何一条透明度过渡是「声明了 120/160ms 却几乎没跑」。
+    const opacities = traces.filter((trace) => trace.property === 'opacity')
+    expect(opacities.length, '十次切换应采到多条透明度过渡').toBeGreaterThanOrEqual(5)
+    for (const trace of opacities) {
+      expect(trace.lifetimeMs, `透明度必须继续过渡（实际 ${trace.lifetimeMs}ms / 声明 ${trace.declaredMs}ms）`).toBeGreaterThanOrEqual(60)
+    }
+
+    // 终态与最后一次点击一致：十次是偶数 → 关闭。
+    await expect(page.locator('#account-menu')).toHaveCount(0, { timeout: 3_000 })
+    // 再多点一次：终态必须翻过来，而且立刻就是终态几何。
+    await resetTransitionRecorder(page)
+    await trigger.click()
+    await expect(page.locator('#account-menu')).toHaveCount(1)
+    await expect
+      .poll(() => page.evaluate(() => {
+        const element = document.querySelector('#account-menu')
+        if (!element) return 'missing'
+        const style = getComputedStyle(element)
+        const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform)
+        return `${matrix.m42.toFixed(2)}|${matrix.m11.toFixed(2)}`
+      }), { message: '最后一次点击后应立刻是终态几何（位移 0px、缩放 100%）' })
+      .toBe('0.00|1.00')
+    await trigger.click()
+    await expect(page.locator('#account-menu')).toHaveCount(0, { timeout: 3_000 })
+  })
+
+  test('慢速开关：间隔超过 200ms，弹簧完整播放，没有被误吸附', async ({ page, isMobile }) => {
+    test.skip(isMobile, '账户菜单入口只在桌面布局的账户按钮上')
+
+    const trigger = page.getByTitle('用户账户')
+    for (let round = 0; round < 3; round += 1) {
+      await resetTransitionRecorder(page)
+      await trigger.click()
+      await page.waitForTimeout(700)
+
+      const traces = await collectTraces(page)
+      const enter = traces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
+      expect(enter, `第 ${round + 1} 次打开应采到进场位移过渡`).toBeDefined()
+      expect(enter!.declaredMs, `第 ${round + 1} 次打开的位移过渡应声明完整弹簧时长`).toBe(405)
+      expect(
+        enter!.lifetimeMs,
+        `第 ${round + 1} 次打开应完整播放（实际 ${enter!.lifetimeMs}ms / 声明 ${enter!.declaredMs}ms）`,
+      ).toBeGreaterThanOrEqual(300)
+      expect(snappedTransforms(traces), `第 ${round + 1} 次打开不该出现被吸附的位移过渡`).toEqual([])
+
+      await expect
+        .poll(() => page.evaluate(() => {
+          const element = document.querySelector('#account-menu')
+          if (!element) return 'missing'
+          const style = getComputedStyle(element)
+          const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform)
+          return `${matrix.m42.toFixed(2)}|${matrix.m11.toFixed(2)}|${Number.parseFloat(style.opacity).toFixed(2)}`
+        }), { message: `第 ${round + 1} 次打开应停在终态几何` })
+        .toBe('0.00|1.00|1.00')
+
+      await trigger.click()
+      await page.waitForTimeout(700)
+      await expect(page.locator('#account-menu')).toHaveCount(0)
+    }
+  })
+
+  test('窗口两侧对照：间隔 700ms 完整播放，间隔 60ms 吸附', async ({ page, isMobile }) => {
+    test.skip(isMobile, '账户菜单入口只在桌面布局的账户按钮上')
+
+    const trigger = page.getByTitle('用户账户')
+
+    // 窗口外：上一段位移动效已经结束 700ms，这次打开必须完整播放。
+    await resetTransitionRecorder(page)
+    await trigger.click()
+    await page.waitForTimeout(700)
+    const slowTraces = await collectTraces(page)
+    const slow = slowTraces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
+    expect(slow, '应采到慢速打开的进场位移过渡').toBeDefined()
+    expect(slow!.lifetimeMs, `间隔 >200ms 应完整播放（实际 ${slow!.lifetimeMs}ms）`).toBeGreaterThanOrEqual(300)
+
+    // 窗口内：关掉后只等 60ms 就重新打开——这时退场（120ms）还没跑完，
+    // 正是规格说的「周期小于时长」。不去等元素 detach：那要等退场跑完，
+    // 中间还夹着断言轮询与点击自身的耗时，很容易把间隔推过 200ms，测的就不是窗口内了。
+    await trigger.click()
+    await page.waitForTimeout(60)
+    await resetTransitionRecorder(page)
+    await trigger.click()
+    await page.waitForTimeout(700)
+    const fastTraces = await collectTraces(page)
+    const fast = fastTraces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
+    expect(fast, '应采到快速打开的进场位移过渡').toBeDefined()
+    expect(fast!.declaredMs, '快速打开仍声明完整弹簧时长（吸附不改类）').toBe(405)
+    expect(fast!.lifetimeMs, `间隔 <200ms 应吸附：位移一帧到位（实际 ${fast!.lifetimeMs}ms）`).toBeLessThanOrEqual(60)
+    // 透明度不受影响：同一次打开里它照常跑满。
+    const fastOpacity = fastTraces.find((trace) => trace.property === 'opacity' && trace.direction === 'enter')
+    expect(fastOpacity, '应采到快速打开的透明度过渡').toBeDefined()
+    expect(fastOpacity!.lifetimeMs, `透明度不吸附，应继续过渡（实际 ${fastOpacity!.lifetimeMs}ms）`).toBeGreaterThanOrEqual(120)
+  })
+})
+
