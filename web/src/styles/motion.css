@@ -300,7 +300,45 @@
   animation: motion-drawer-right-static-in var(--motion-spatial) var(--motion-ease-out);
 }
 
+/* 减少动态效果（票 09）：整体替换，不逐条覆盖。
+   三层都作用在「词汇」上，而不是逐个动效类：
+   ① tokens.css 里三条弹簧换成线性等价物、全部时长压到 80ms —— 引用 token 的面自动退化；
+   ② 下面把进场/退场的起点（transform / scale）整体归零，并让所有动效词条只过渡透明度；
+   ③ 带位移的 keyframes 原地重写成只淡入 —— keyframes 里的 translateY 没法靠 token 替换，
+      但重写**同名** keyframes 可以改掉起点，引用它的类一条都不用动。
+   票 01 那张逐个类名列 transition-property / transition-duration 的清单删掉了：新增动效面
+   不会自动进那份清单，正是「逐条覆盖容易漏」的样本。这里也不再需要它 —— 时长走 token，
+   透明度那条过渡仍在，变形那条因为起点已归零而没有可动的东西。 */
 @media (prefers-reduced-motion: reduce) {
+  /* ① 起点归零：所有动效面的 translateY / translateX / scale 进场起点取消。
+     `> *` 是给「动的是面板、不是根节点」的弹层与抽屉用的
+     （.motion-modal-enter-from > :is(section, div)、... > .member-list）。
+     选择器用动效词汇的通配前缀而不是类名清单：以后新增的 motion-* 面自动被覆盖。 */
+  [class*="motion-"][class*="-enter-from"],
+  [class*="motion-"][class*="-leave-to"],
+  [class*="motion-"][class*="-enter-from"] > *,
+  [class*="motion-"][class*="-leave-to"] > * {
+    transform: none;
+    scale: 1;
+  }
+
+  /* ② 只保留透明度：所有动效词条（-enter-active / -leave-active / -move）不再过渡
+     transform 与 scale。这同时覆盖 TransitionGroup 的 FLIP（-move）：列表直接归位，
+     不做位移滑动。透明度那一条还在，时长由 tokens.css 压到 80ms。
+     属性选择器写两遍是要把特异性抬到 0,2,0：`-active > :is(section, div)`、
+     `.poke-prompt-stack > .motion-toast-enter-active` 都是 0,2,0，单写一遍压不住
+     （这是本仓库踩过四次的同特异性陷阱）。抬到同一档后靠「本文件更靠后」取胜。 */
+  [class*="motion-"][class*="-enter-active"],
+  [class*="motion-"][class*="-leave-active"],
+  [class*="motion-"][class*="-move"],
+  [class*="motion-"][class*="-enter-active"] > *,
+  [class*="motion-"][class*="-leave-active"] > *,
+  [class*="motion-"][class*="-move"] > * {
+    transition-property: opacity;
+  }
+
+  /* 按压反馈的**值**本身也要归零（不只是过渡）：否则 .98 的缩放在 80ms 里仍是一段缩放。
+     与「只过渡透明度」同特异性，写在后面胜出。 */
   :where(
     .primary-button,
     .secondary-button,
@@ -315,58 +353,26 @@
     scale: 1;
   }
 
-  .motion-popover-enter-active,
-  .motion-popover-leave-active,
-  .motion-modal-enter-active,
-  .motion-modal-leave-active,
-  .motion-modal-enter-active > :is(section, div),
-  .motion-modal-leave-active > :is(section, div),
-  .motion-scrim-enter-active,
-  .motion-scrim-leave-active,
-  .motion-drawer-right-enter-active,
-  .motion-drawer-right-leave-active,
-  .motion-drawer-right-enter-active > .member-list,
-  .motion-drawer-right-leave-active > .member-list,
-  .motion-toast-enter-active,
-  /* 戳一下的 bouncy 覆盖是 0,2,0，必须单独列出来才压得住（否则减少动态效果下它还在弹）。 */
-  .poke-prompt-stack > .motion-toast-enter-active,
-  .motion-toast-leave-active,
-  .motion-toast-move,
-  .motion-content-enter-active,
-  .motion-list-enter-active,
-  .motion-list-leave-active,
-  .motion-list-move,
-  .motion-roster-enter-active,
-  .motion-roster-leave-active,
-  .motion-roster-move {
-    transition-duration: 80ms;
-    transition-property: opacity;
+  /* ③ 同名 keyframes 重写成只淡入：起点里的位移整段消失，时长与曲线仍由引用处的
+     animation 简写决定（现在都是 80ms + 线性）。 */
+  @keyframes motion-content-in {
+    from { opacity: 0; }
   }
 
-  .motion-popover-enter-from,
-  .motion-popover-leave-to,
-  .motion-modal-enter-from > :is(section, div),
-  .motion-modal-leave-to > :is(section, div),
-  .motion-drawer-right-enter-from > .member-list,
-  .motion-drawer-right-leave-to > .member-list,
-  .motion-toast-enter-from,
-  .motion-toast-leave-to,
-  .motion-content-enter-from,
-  .motion-list-enter-from,
-  .motion-list-leave-to,
-  .motion-roster-enter-from,
-  .motion-roster-leave-to {
-    transform: none;
+  @keyframes motion-message-in {
+    from { opacity: 0; }
   }
 
-  .motion-scrim-static,
-  .motion-drawer-right-static > .member-list,
-  .motion-content-in,
-  :where(.form-error, .form-success, .voice-control-error, .voice-preference-feedback, .guild-delete-confirmation, .account-delete-confirm),
-  .virtual-message-row.live-message .message-row {
-    animation: motion-fade-in 80ms linear;
+  @keyframes motion-scrim-static-in {
+    from { opacity: 0; }
   }
 
+  @keyframes motion-drawer-right-static-in {
+    from { opacity: 0; }
+  }
+
+  /* 加载指示退化为低频明暗变化，不旋转。.spin 的 animation 简写在组件样式表里
+     （UserControls.css 晚于本文件导入），所以必须带 !important。 */
   .spin {
     animation: motion-pulse 1.4s ease-in-out infinite !important;
   }

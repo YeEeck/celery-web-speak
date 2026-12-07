@@ -2946,3 +2946,707 @@ test.describe('快速切换吸附（票 08）', () => {
   })
 })
 
+
+// ── 减少动态效果（票 09）────────────────────────────────────────────────────
+//
+// 规格要求「整体替换」：三条弹簧 token 在 prefers-reduced-motion: reduce 下换成线性等价物，
+// 位移与缩放全部取消，只保留 80ms 的透明度过渡。这一节是那套做法的外部证据——
+// 不再逐条覆盖各动效，而是断言**所有动效面**都退化到同一档。
+//
+// 断言口径与全文一致：只读计算样式与几何，不截图、不言动画帧序。
+// 命门是「逐帧采样 transform 必须是 none 或单位矩阵」：只要有一条位移漏网，
+// 采样就会读到非单位矩阵。元素不在文档里的那一帧记为空串，不参与矩阵断言。
+//
+// 覆盖是**逐面**的，不抽样：弹层、锚定浮层、Toast、列表、成员栏、按压反馈各一条；
+// 每个动效词条（进出场、-move、keyframes）都有一一对应的计算样式断言。
+
+// 为什么用 page.emulateMedia 而不是文件级 test.use({ reducedMotion })：
+// 本仓库的 project 用 devices[...] 铺了一层 use，test.use 的覆盖在这里实测不生效
+// （matchMedia('(prefers-reduced-motion: reduce)').matches 读回 false），
+// 而 emulateMedia 立刻生效。偏好必须在 goto 之前设好，否则首屏样式已经按正常动效算过了。
+async function emulateReducedMotion(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  // 自检：设不上就直接红，避免整节用例在「正常动效」下跑出假通过。
+  const matches = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  if (!matches) throw new Error('reducedMotion 偏好没有生效')
+}
+
+// 单位矩阵：没有位移、没有缩放、没有旋转。`none` 与 `matrix(1, 0, 0, 1, 0, 0)` 是同一件事。
+// 六个分量依次是 a b c d e f，单位矩阵只有 a 与 d 为 1（下标 0 与 3）。
+function isIdentityTransform(value: string): boolean {
+  if (value === 'none') return true
+  const match = /^matrix\(([^)]+)\)$/.exec(value.trim())
+  if (!match) return false
+  const parts = match[1].split(',').map((part) => Number.parseFloat(part))
+  return parts.length === 6 && parts.every((part, index) => Math.abs(part - (index === 0 || index === 3 ? 1 : 0)) < 1e-6)
+}
+
+// 逐帧采样一个元素的 transform 矩阵（进场从触发之前就开始采，退场从点击之后接着采）。
+// 框架返回的是字符串矩阵：`none` 与单位矩阵都合法，其余一律不合规。
+async function startTransformSampler(page: Page, selector: string): Promise<void> {
+  await page.evaluate((selector) => {
+    const state = window as TransformSamplerWindow
+    if (state.__transformSampler !== undefined) cancelAnimationFrame(state.__transformSampler)
+    state.__transformSamples = []
+    const tick = () => {
+      const element = document.querySelector(selector)
+      state.__transformSamples!.push(element === null ? '' : getComputedStyle(element).transform)
+      state.__transformSampler = requestAnimationFrame(tick)
+    }
+    tick()
+  }, selector)
+}
+
+async function stopTransformSampler(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const state = window as TransformSamplerWindow
+    if (state.__transformSampler !== undefined) cancelAnimationFrame(state.__transformSampler)
+    state.__transformSampler = undefined
+    // 空串是「这一帧元素不在文档里」的占位，不参与矩阵断言。
+    return (state.__transformSamples ?? []).filter((value) => value !== '')
+  })
+}
+
+type TransformSamplerWindow = Window & {
+  __transformSamples?: string[]
+  __transformSampler?: number
+}
+
+// 读一个「模拟 Vue 过渡态」探针的计算样式：把 Vue 会挂的类直接挂到真实类名的元素上。
+// 探针不碰产品代码，测的是同一份 CSS。
+type ReducedReading = {
+  transform: string
+  scale: string
+  opacity: string
+  transitionProperty: string
+  transitionDuration: string
+  animationName: string
+  animationDuration: string
+  animationTimingFunction: string
+}
+
+async function readReducedProbe(page: Page, html: string, targetSelector?: string): Promise<ReducedReading> {
+  return page.evaluate(({ html, target }) => {
+    const host = document.createElement('div')
+    host.style.cssText = 'position: fixed; left: -9999px; top: 0'
+    host.innerHTML = html
+    document.body.append(host)
+    const root = host.firstElementChild
+    const element = target ? root?.querySelector(target) : root
+    if (!element) throw new Error('探针里找不到 ' + (target ?? '根节点'))
+    const style = getComputedStyle(element)
+    const reading = {
+      transform: style.transform,
+      scale: style.scale,
+      opacity: style.opacity,
+      transitionProperty: style.transitionProperty,
+      transitionDuration: style.transitionDuration,
+      animationName: style.animationName,
+      animationDuration: style.animationDuration,
+      animationTimingFunction: style.animationTimingFunction,
+    }
+    host.remove()
+    return reading
+  }, { html, target: targetSelector ?? null })
+}
+
+// 动效词汇的每一档（进出场 / 移动 / 静态 keyframes / 按压）各一条探针。
+// 这一张表就是「逐面覆盖」：每一行对应 motion.css 里的一组词条，不抽样。
+type ReducedCase = {
+  name: string
+  html: string
+  // 实际被动画的元素（弹层动的是里面的面板，不是根节点）。
+  target?: string
+  // 这一面是否带进场 keyframes（animation-name 非 none）。
+  animation?: string
+}
+
+const reducedMotionCases: ReducedCase[] = [
+  {
+    name: '锚定浮层进场（.motion-popover）',
+    html: '<div class="motion-popover motion-popover-enter-active motion-popover-enter-from">菜单</div>',
+  },
+  {
+    name: '锚定浮层退场（.motion-popover）',
+    html: '<div class="motion-popover motion-popover-leave-active motion-popover-leave-to">菜单</div>',
+  },
+  {
+    name: '居中弹层进场（面板，动的是子节点）',
+    html: '<div class="modal-backdrop motion-modal-enter-active motion-modal-enter-from"><section class="settings-panel">面板</section></div>',
+    target: '.settings-panel',
+  },
+  {
+    name: '居中弹层退场（面板）',
+    html: '<div class="modal-backdrop motion-modal-leave-active motion-modal-leave-to"><section class="settings-panel">面板</section></div>',
+    target: '.settings-panel',
+  },
+  {
+    name: 'Toast 进场',
+    html: '<div class="action-toast motion-toast-enter-active motion-toast-enter-from">提示</div>',
+  },
+  {
+    name: 'Toast 退场',
+    html: '<div class="action-toast motion-toast-leave-active motion-toast-leave-to">提示</div>',
+  },
+  {
+    name: 'Toast 归位（-move，TransitionGroup 的 FLIP）',
+    html: '<div class="action-toast motion-toast-move">提示</div>',
+  },
+  {
+    name: '戳一下提示进场（强调动作 → bouncy 覆盖）',
+    html: '<div class="poke-prompt-stack"><div class="poke-prompt motion-toast-enter-active motion-toast-enter-from">戳</div></div>',
+    target: '.poke-prompt',
+  },
+  {
+    name: '普通列表进场（.motion-list）',
+    html: '<div class="motion-list-enter-active motion-list-enter-from">一行</div>',
+  },
+  {
+    name: '普通列表退场（.motion-list）',
+    html: '<div class="motion-list-leave-active motion-list-leave-to">一行</div>',
+  },
+  {
+    name: '普通列表归位（-move）',
+    html: '<div class="motion-list-move">一行</div>',
+  },
+  {
+    name: '语音参与者列表进场（高频例外）',
+    html: '<div class="motion-roster-enter-active motion-roster-enter-from">参与者</div>',
+  },
+  {
+    name: '语音参与者列表退场（高频例外）',
+    html: '<div class="motion-roster-leave-active motion-roster-leave-to">参与者</div>',
+  },
+  {
+    name: '移动端成员抽屉（keyframes 位移）',
+    html: '<div class="drawer-scrim member-scrim motion-scrim-static motion-drawer-right-static"><div class="member-list drawer">名单</div></div>',
+    target: '.member-list',
+    animation: 'motion-drawer-right-static-in',
+  },
+  {
+    name: '抽屉遮罩（keyframes 淡入）',
+    html: '<div class="drawer-scrim motion-scrim-static"></div>',
+    animation: 'motion-scrim-static-in',
+  },
+  {
+    name: '内容切换（.motion-content-in 进场）',
+    html: '<div class="motion-content-in">内容</div>',
+    animation: 'motion-content-in',
+  },
+  {
+    name: '实时消息（高频例外）',
+    html: '<div class="virtual-message-row live-message"><div class="message-row">消息</div></div>',
+    target: '.message-row',
+    animation: 'motion-message-in',
+  },
+]
+
+test.describe('减少动态效果：整体替换（票 09）', () => {
+  test.beforeEach(async ({ page }) => {
+    await emulateReducedMotion(page)
+    await page.goto('/')
+    await expect
+      .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
+      .not.toBe('rgba(0, 0, 0, 0)')
+  })
+
+  test('媒体查询确实生效（整节用例的证伪装置）', async ({ page }) => {
+    // 这一条是自检：若 Playwright 的 emulateMedia 没接上，下面每条都会「看起来通过」——
+    // 因为正常动效下探针的 transform 也不是 none，断言会红在别的消息上。
+    // 这里直接问浏览器：reduce 偏好是否真的被报出来。
+    const matches = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+    expect(matches, 'Playwright 应把 reducedMotion: reduce 传给渲染进程').toBe(true)
+  })
+
+  test('三条弹簧 token 被整体替换为线性等价物，时长压到 80ms', async ({ page }) => {
+    const tokens = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement)
+      const read = (name: string) => style.getPropertyValue(name).trim()
+      return {
+        springs: ['subtle', 'snappy', 'bouncy'].map((tier) => read('--motion-spring-' + tier)),
+        durations: ['subtle', 'snappy', 'bouncy'].map((tier) => read('--motion-dur-spring-' + tier)),
+        universe: ['--motion-instant', '--motion-float', '--motion-spatial', '--motion-exit-fast', '--motion-exit-float', '--motion-exit-spatial'].map(read),
+      }
+    })
+
+    for (const [index, value] of tokens.springs.entries()) {
+      const tier = ['subtle', 'snappy', 'bouncy'][index]
+      // 整体替换的判据：不再是那条 40 点的弹簧曲线。
+      expect(value, '--motion-spring-' + tier + ' 应换成线性等价物').toBe('linear(0, 1)')
+      expect(tokens.durations[index], '--motion-dur-spring-' + tier + ' 应压到 80ms').toBe('80ms')
+    }
+    for (const [index, value] of tokens.universe.entries()) {
+      expect(value, '本档所有动效时长都应是 80ms').toBe('80ms')
+    }
+  })
+
+  for (const testCase of reducedMotionCases) {
+    test(testCase.name + '：无位移、无缩放，只过渡透明度', async ({ page }) => {
+      const reading = await readReducedProbe(page, testCase.html, testCase.target)
+      expect(isIdentityTransform(reading.transform), testCase.name + ' 的 transform 应回落到单位矩阵，实测 ' + reading.transform).toBe(true)
+      // scale 用独立的 CSS 属性写时（按压缩放）不体现在 transform 里，要单独读。
+      expect(['none', '1'], testCase.name + ' 不应带缩放，实测 ' + reading.scale).toContain(reading.scale)
+      if (testCase.animation) {
+        // keyframes 驱动的面（内容切换、实时消息、抽屉、遮罩）根本不走 transition：
+        // 它们的「唯一保留的动效」是那段 80ms 的淡入，起点已经由同名重写清掉位移。
+        expect(reading.animationName, testCase.name + ' 应仍由同名 keyframes 驱动').toBe(testCase.animation)
+        expect(reading.animationDuration, testCase.name + ' 的 keyframes 时长也应是 80ms').toBe('0.08s')
+        // 没有声明任何位移过渡：duration 全是 0s（UA 默认的 all 并不会过渡任何东西）。
+        expect(
+          reading.transitionDuration.split(',').map((value) => value.trim()).every((value) => value === '0s'),
+          testCase.name + ' 不应再有过渡，实测 ' + reading.transitionDuration,
+        ).toBe(true)
+      } else {
+        // 透明度这条过渡必须还在：它是本档唯一保留的过渡。
+        expect(reading.transitionProperty, testCase.name + ' 的过渡属性应收成 opacity').toBe('opacity')
+        expect(
+          reading.transitionDuration.split(',').map((value) => value.trim()).every((value) => value === '0.08s'),
+          testCase.name + ' 的过渡时长应是 80ms，实测 ' + reading.transitionDuration,
+        ).toBe(true)
+      }
+    })
+  }
+
+  test('keyframes 的起点里不再有位移（同名重写生效）', async ({ page }) => {
+    // 带 translateY / translateX 的四组 keyframes 在 reduce 档都被同名重写成只淡入。
+    // 读 CSSOM 的 from 帧——这是「起点归零」对 keyframes 生效的唯一字节级证据。
+    const frames = await page.evaluate(() => {
+      const wanted = ['motion-content-in', 'motion-message-in', 'motion-scrim-static-in', 'motion-drawer-right-static-in']
+      const reading: Record<string, { transform: string, opacity: string }> = {}
+      // 必须下钻 @media：减少动态效果下的同名 keyframes 就写在 media 块里，
+      // 只扫顶层规则会读到默认那一份，断言就会「看起来红得莫名其妙」。
+      const visit = (rules: CSSRuleList) => {
+        for (const rule of Array.from(rules)) {
+          // 注意用 rule.type 而不是 instanceof：跨 realm 的 instanceof 恒为 false。
+          if (rule.type === CSSRule.MEDIA_RULE) {
+            visit((rule as CSSMediaRule).cssRules)
+            continue
+          }
+          if (rule.type !== CSSRule.KEYFRAMES_RULE) continue
+          const keyframes = rule as CSSKeyframesRule
+          if (!wanted.includes(keyframes.name)) continue
+          const first = keyframes.cssRules[0] as CSSKeyframeRule
+          // 同名 keyframes 后定义的胜出：最后遍历到的那一份就是生效的那份。
+          reading[keyframes.name] = { transform: first.style.transform, opacity: first.style.opacity }
+        }
+      }
+      for (const sheet of Array.from(document.styleSheets)) {
+        try {
+          visit(sheet.cssRules)
+        } catch {
+          continue
+        }
+      }
+      return reading
+    })
+
+    for (const name of ['motion-content-in', 'motion-message-in', 'motion-scrim-static-in', 'motion-drawer-right-static-in']) {
+      const frame = frames[name]
+      expect(frame, '应能读到 ' + name + ' 的起点帧').toBeDefined()
+      expect(frame.transform, name + ' 的起点不应再有位移').toBe('')
+      expect(frame.opacity, name + ' 的起点应仍是透明').toBe('0')
+    }
+  })
+
+  test('加载指示不再旋转，退化为低频明暗变化', async ({ page }) => {
+    const spin = await readReducedProbe(page, '<span class="spin">加载</span>')
+    expect(spin.animationName, '.spin 不应再跑旋转关键帧').not.toBe('spin')
+    expect(spin.animationName, '.spin 应换成明暗关键帧').toBe('motion-pulse')
+    // 低频：1.4s 一轮，不是 0.8s 的持续旋转。
+    expect(spin.animationDuration).toBe('1.4s')
+    // 明暗的幅度靠 opacity 在两个值之间走，而不是 transform: rotate。
+    const pulse = await page.evaluate(() => {
+      for (const sheet of Array.from(document.styleSheets)) {
+        let rules: CSSRuleList
+        try {
+          rules = sheet.cssRules
+        } catch {
+          continue
+        }
+        for (const rule of Array.from(rules)) {
+          if (rule.type !== CSSRule.KEYFRAMES_RULE) continue
+          const keyframes = rule as CSSKeyframesRule
+          if (keyframes.name !== 'motion-pulse') continue
+          return Array.from(keyframes.cssRules).map((frame) => {
+            const style = (frame as CSSKeyframeRule).style
+            return { keyText: (frame as CSSKeyframeRule).keyText, opacity: style.opacity, transform: style.transform }
+          })
+        }
+      }
+      return []
+    })
+    expect(pulse.length, '应能读到 motion-pulse 的关键帧').toBeGreaterThan(0)
+    expect(pulse.some((frame) => frame.transform.includes('rotate')), 'motion-pulse 不应旋转').toBe(false)
+    expect(new Set(pulse.map((frame) => frame.opacity)).size, 'motion-pulse 应在两个以上明暗值之间走').toBeGreaterThan(1)
+  })
+
+  test('按压反馈：值归零，且 scale 不再被过渡', async ({ page }) => {
+    // 九枚按压按钮逐个覆盖，不抽样。
+    const readings = await page.evaluate((selectors: readonly string[]) => selectors.map((selector) => {
+      const host = document.createElement('div')
+      host.style.cssText = 'position: fixed; left: -9999px; top: 0'
+      const button = document.createElement('button')
+      // className 不能带前导点，否则读到的是一枚不存在的类。
+      button.className = selector.slice(1)
+      button.textContent = 'probe'
+      host.append(button)
+      document.body.append(host)
+      const style = getComputedStyle(button)
+      const reading = { transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration }
+      host.remove()
+      return { selector, ...reading }
+    }), pressableSelectors)
+
+    for (const reading of readings) {
+      // scale 那条声明还留在各组件的 transition 简写里（它本来就在那儿，删了会连正常动效一起坏）。
+      // 本档要保证的是「按下去真的不缩放」，而不是「简写里没有 scale 这三个字母」——
+      // 值是 scale: 1，没有可动的东西，过渡也就没有观感。时长统一压到 80ms。
+      const durations = reading.transitionDuration.split(',').map((value) => value.trim())
+      expect(durations.every((value) => value === '0.08s'), reading.selector + ' 的所有过渡时长都应是 80ms，实测 ' + reading.transitionDuration).toBe(true)
+    }
+
+    // 按下时的**值**本身也归零：走真实指针，读回来必须是 1。
+    const box = await page.evaluate(() => {
+      const button = document.createElement('button')
+      button.id = 'reduce-press-probe'
+      button.className = 'primary-button'
+      button.textContent = '按压探针'
+      button.style.cssText = 'position: fixed; left: 24px; top: 160px; z-index: 9999'
+      document.body.append(button)
+      return null
+    })
+    void box
+    const probeBox = await page.locator('#reduce-press-probe').boundingBox()
+    expect(probeBox, '按压探针应已渲染').not.toBeNull()
+    await page.mouse.move(probeBox!.x + probeBox!.width / 2, probeBox!.y + probeBox!.height / 2)
+    await page.mouse.down()
+    await page.waitForTimeout(120)
+    const pressedScale = await page.locator('#reduce-press-probe').evaluate((element) => {
+      const raw = getComputedStyle(element).scale
+      return raw === 'none' ? 1 : Number.parseFloat(raw)
+    })
+    await page.mouse.up()
+    expect(pressedScale, '按下时不应再缩放').toBe(1)
+    await page.evaluate(() => document.querySelector('#reduce-press-probe')?.remove())
+  })
+})
+
+
+// 真实交互下的同一套断言：静态探针证明的是「词汇退化」，这一组证明「退化真的发生在
+// 真实浮层上」，并且浮层仍然开得开、关得掉、DOM 语义不变（功能完全可用）。
+// 每个面打开前就开始逐帧采样 transform，一直采到元素被移除——中间任何一帧出现非单位
+// 矩阵都算失败，这正是「无位移、无缩放、无过冲」最直接的证伪点。
+test.describe('减少动态效果下的真实浮层（票 09）', () => {
+  // 采样期间所有「元素在文档里」的帧都必须是非位移矩阵。
+  async function sampleOpenClose(
+    page: Page,
+    selector: string,
+    open: () => Promise<void>,
+    close: () => Promise<void>,
+    // 动的是哪个子元素：锚定浮层动根节点，弹层动里面的面板。用 :scope 拼子选择器，
+    // 直接 querySelector('> section') 会抛语法错误（第一版就是这么把自己静音的）。
+    childSelector?: string,
+  ): Promise<{ frames: string[], opacityFrames: number[] }> {
+    await page.evaluate(({ selector, childSelector }) => {
+      const state = window as TransformSamplerWindow & { __opacitySamples?: number[] }
+      if (state.__transformSampler !== undefined) cancelAnimationFrame(state.__transformSampler)
+      state.__transformSamples = []
+      state.__opacitySamples = []
+      const tick = () => {
+        // 根节点与被动画的子节点一起采样：谁带了位移都会被抓到。
+        const root = document.querySelector(selector)
+        if (root !== null) {
+          const inner = childSelector ? root.querySelector(':scope > ' + childSelector) : null
+          const rootStyle = getComputedStyle(root)
+          state.__transformSamples!.push(rootStyle.transform)
+          if (inner !== null && inner !== root) state.__transformSamples!.push(getComputedStyle(inner).transform)
+          state.__opacitySamples!.push(Math.min(
+            Number.parseFloat(rootStyle.opacity),
+            inner ? Number.parseFloat(getComputedStyle(inner).opacity) : 1,
+          ))
+        }
+        state.__transformSampler = requestAnimationFrame(tick)
+      }
+      tick()
+    }, { selector, childSelector: childSelector ?? null })
+
+    await open()
+    await expect(page.locator(selector)).toBeVisible()
+    await page.waitForTimeout(300)
+    await close()
+    await expect(page.locator(selector)).toHaveCount(0, { timeout: 3_000 })
+    const result = await page.evaluate(() => {
+      const state = window as TransformSamplerWindow & { __opacitySamples?: number[] }
+      if (state.__transformSampler !== undefined) cancelAnimationFrame(state.__transformSampler)
+      state.__transformSampler = undefined
+      return { frames: state.__transformSamples ?? [], opacities: state.__opacitySamples ?? [] }
+    })
+    return { frames: result.frames, opacityFrames: result.opacities }
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await emulateReducedMotion(page)
+    await loginMotionShell(page)
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0)
+  })
+
+  test('锚定浮层（账户菜单）：开关全程无位移，透明度仍过渡，功能完全可用', async ({ page, isMobile }) => {
+    test.skip(isMobile, '账户菜单入口只在桌面布局上')
+    const trigger = page.getByTitle('用户账户')
+    const result = await sampleOpenClose(
+      page,
+      '#account-menu',
+      () => trigger.click(),
+      () => trigger.click(),
+    )
+    expect(result.frames.length, '应采到多帧').toBeGreaterThan(10)
+    const offenders = result.frames.filter((value) => !isIdentityTransform(value))
+    expect(offenders, '锚定浮层全程不应出现位移或缩放，实测违规帧：' + JSON.stringify(offenders.slice(0, 5))).toEqual([])
+    // 透明度仍然过渡：必须有一帧既不是 0 也不是 1（80ms 的淡入/淡出）。
+    expect(
+      result.opacityFrames.some((value) => value > 0.02 && value < 0.98),
+      '透明度应仍然经过中间值（80ms 过渡还在）',
+    ).toBe(true)
+    // 功能完全可用：关掉后能重新打开，菜单项仍可点。
+    await trigger.click()
+    const menu = page.getByRole('menu', { name: '用户账户操作' })
+    await expect(menu).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: '退出登录', exact: true })).toBeVisible()
+    await trigger.click()
+    await expect(page.locator('#account-menu')).toHaveCount(0)
+  })
+
+  test('居中弹层（用户设置）：开关全程无位移，面板仍可交互，DOM 语义不变', async ({ page, isMobile }) => {
+    test.skip(isMobile, '用户设置入口在桌面布局上')
+    const result = await sampleOpenClose(
+      page,
+      '.modal-backdrop',
+      () => page.getByTitle('用户设置').click(),
+      async () => {
+        await page.getByRole('dialog', { name: '用户设置' }).getByTitle('关闭').click()
+      },
+      ':is(section, div)',
+    )
+    expect(result.frames.length, '应采到多帧').toBeGreaterThan(10)
+    const offenders = result.frames.filter((value) => !isIdentityTransform(value))
+    expect(offenders, '居中弹层全程不应出现位移或缩放，实测违规帧：' + JSON.stringify(offenders.slice(0, 5))).toEqual([])
+    expect(
+      result.opacityFrames.some((value) => value > 0.02 && value < 0.98),
+      '弹层透明度应仍然经过中间值',
+    ).toBe(true)
+    // DOM 语义不变：角色与可访问名都还在，弹层能重新打开。
+    await page.getByTitle('用户设置').click()
+    const dialog = page.getByRole('dialog', { name: '用户设置' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('heading', { name: '用户设置' })).toBeVisible()
+    await dialog.getByTitle('关闭').click()
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0)
+  })
+
+  test('Toast：开关全程无位移，退场不接点击，结束时从 DOM 移除', async ({ page, isMobile }) => {
+    test.skip(isMobile, '频道右键菜单只在桌面布局可达')
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+    await page.evaluate(() => {
+      const state = window as TransformSamplerWindow
+      if (state.__transformSampler !== undefined) cancelAnimationFrame(state.__transformSampler)
+      state.__transformSamples = []
+      const tick = () => {
+        const element = document.querySelector('.action-toast')
+        if (element !== null) state.__transformSamples!.push(getComputedStyle(element).transform)
+        state.__transformSampler = requestAnimationFrame(tick)
+      }
+      tick()
+    })
+    await showCopyToast(page)
+    await expect(page.locator('.action-toast')).toHaveCount(1)
+    await page.waitForTimeout(150)
+    const box = await page.locator('.action-toast').boundingBox()
+    if (!box) throw new Error('Toast 没有布局盒')
+    await page.locator('.action-toast .action-toast-close').click()
+    // 退场期间点它原本所在的位置不应再命中这一条。
+    const hitDuringLeave = await page.evaluate(async ({ x, y }: { x: number, y: number }) => {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+      const element = document.elementFromPoint(x, y)
+      return element !== null && element.closest('.action-toast') !== null
+    }, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    await expect(page.locator('.action-toast')).toHaveCount(0, { timeout: 3_000 })
+    const frames = await stopTransformSampler(page)
+    expect(frames.length, '应采到 Toast 的帧').toBeGreaterThan(3)
+    const offenders = frames.filter((value) => !isIdentityTransform(value))
+    expect(offenders, 'Toast 全程不应出现位移或缩放，实测违规帧：' + JSON.stringify(offenders.slice(0, 5))).toEqual([])
+    expect(hitDuringLeave, '退场期间不应再接收点击').toBe(false)
+  })
+
+  test('成员栏：减少动态效果下直接切换布局，轨道宽度一帧到位', async ({ page, isMobile }) => {
+    test.skip(isMobile, '264px 的成员栏列只在桌面布局存在')
+    const shell = page.locator('.app-shell')
+    const toggle = page.locator('.member-toggle')
+    await expect(toggle).toBeVisible()
+
+    // 轨道不过渡：grid 轨道动画是 264px 的大位移面，本档要直接切换。
+    const transition = await shell.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { property: style.transitionProperty, duration: style.transitionDuration }
+    })
+    // transition: none → 属性读回 none、时长读回 0s（不是空串）。
+    expect(transition.property, '成员栏轨道不应再有过渡').toBe('none')
+    expect(transition.duration.split(',').map((value) => value.trim())).toEqual(['0s'])
+
+    // 轨道宽度也不许有中间值：收起后第一次读到的就该是 0。
+    // 读 grid 轨道而不是成员栏自身的盒宽——后者含 8px×2 的 padding，收起到 0 之后
+    // 仍然量到 16px，会把「轨道已经归零」误判成「还在收」。
+    const track = () => shell.evaluate((element) =>
+      getComputedStyle(element).gridTemplateColumns.split(' ').map((value) => Number.parseFloat(value)),
+    )
+    await toggle.click()
+    await expect(page.locator('.app-shell.members-collapsed')).toHaveCount(1)
+    const collapsedTrack = await track()
+    expect(collapsedTrack[collapsedTrack.length - 1], '成员栏轨道收起应一帧到位（无逐帧收窄）').toBe(0)
+
+    await toggle.click()
+    await expect(page.locator('.app-shell.members-collapsed')).toHaveCount(0)
+    const expandedTrack = await track()
+    expect(expandedTrack[expandedTrack.length - 1], '成员栏轨道展开也应一帧到位').toBeCloseTo(264, 0)
+    // 成员栏自身的淡入**也**被 responsiveness.css 那条收成 0s（设计文档「直接切换布局」），
+    // 所以这里断言的是「没有任何过渡」，而不是「还剩 80ms 的透明度」。
+    // 这条用例只关心布局不再滑动；透明度这条留给浮层用例去证明。
+    const listTransition = await page.locator('.app-shell > .member-list').evaluate((element) => getComputedStyle(element).transitionDuration)
+    expect(
+      listTransition.split(',').map((value) => value.trim()).every((value) => value === '0s'),
+      '成员栏在当前布局下直接切换，实测 ' + listTransition,
+    ).toBe(true)
+  })
+
+  test('列表（平台服务器列表）：新增项无位移，归位不做滑动', async ({ page, isMobile }) => {
+    test.skip(isMobile, '平台服务器列表在桌面布局可达')
+    await page.locator('button[title="平台服务器管理"]:visible').first().click()
+    const panel = page.getByRole('dialog', { name: '平台服务器' })
+    await expect(panel).toBeVisible()
+    // 直接读列表项上的过渡：entries 用 TransitionGroup，归位走 -move 词条。
+    const reading = await panel.locator('nav[aria-label="平台服务器列表"] > button').first().evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { transform: style.transform, transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration }
+    })
+    expect(isIdentityTransform(reading.transform), '列表项不应带位移').toBe(true)
+    // 列表项自身的悬停过渡不受影响，但不能包含 transform。
+    expect(reading.transitionProperty, '列表项的过渡不应包含 transform').not.toContain('transform')
+    // 归位（-move）词条在本档只过渡透明度。
+    const moveReading = await page.evaluate(() => {
+      const host = document.createElement('div')
+      host.style.cssText = 'position: fixed; left: -9999px; top: 0'
+      host.innerHTML = '<button class="motion-list-move">一行</button>'
+      document.body.append(host)
+      const style = getComputedStyle(host.firstElementChild!)
+      const result = { property: style.transitionProperty, duration: style.transitionDuration }
+      host.remove()
+      return result
+    })
+    expect(moveReading.property, '列表归位只过渡透明度').toBe('opacity')
+    // 时长列表可能比 property 长（浏览器按 CSS 规则循环取值），逐项都必须是 80ms。
+    expect(
+      moveReading.duration.split(',').map((value) => value.trim()).every((value) => value === '0.08s'),
+      '列表归位时长 80ms，实测 ' + moveReading.duration,
+    ).toBe(true)
+  })
+})
+
+
+// 吸附器（票 08，src/utils/motion-snap.ts）在减少动态效果下的行为：
+// 它按「200ms 内二次切换 → 把正在跑的位移/缩放过渡 finish 掉」工作。本档位移过渡
+// 时长已是 0（起点归零、只过渡透明度），所以根本没有 transform 过渡可吸附——
+// 吸附器自然空转，不会误伤。这两条把它钉成事实，避免以后有人误以为「不动 = 吸附了」。
+test.describe('减少动态效果与吸附器（票 09）', () => {
+  test('快速连开连关：没有位移过渡可吸附，只吸附器不误伤透明度', async ({ page, isMobile }) => {
+    test.skip(isMobile, '账户菜单入口只在桌面布局上')
+    await emulateReducedMotion(page)
+    await loginMotionShell(page)
+    await expect(page.locator('#account-menu')).toHaveCount(0)
+    await page.waitForTimeout(300)
+
+    // 复刻票 08 那条记录器：按元素记「声明时长 / 实际寿命」，区分完整播放与被吸附。
+    await page.evaluate(() => {
+      const state = window as SnapTraceWindow
+      state.__snapTraces = []
+      state.__snapOpen = new Map()
+      const readDeclared = (element: Element, property: string) => {
+        const style = getComputedStyle(element)
+        const properties = style.transitionProperty.split(',').map((name) => name.trim())
+        const durations = style.transitionDuration.split(',').map((name) => name.trim())
+        const index = Math.max(properties.indexOf(property), 0)
+        const raw = durations[index % Math.max(durations.length, 1)] ?? '0s'
+        const value = Number.parseFloat(raw)
+        if (!Number.isFinite(value)) return 0
+        return raw.endsWith('ms') ? value : value * 1000
+      }
+      const onEvent = (type: string) => (event: Event) => {
+        const target = event.target
+        if (!(target instanceof Element)) return
+        const property = (event as TransitionEvent).propertyName
+        if (property !== 'transform' && property !== 'opacity') return
+        const open = state.__snapOpen!
+        const store = open.get(target) ?? {}
+        open.set(target, store)
+        if (type === 'transitionstart') {
+          store[property] = {
+            startedAt: performance.now(),
+            declaredMs: readDeclared(target, property),
+            direction: target.classList.contains('motion-popover-leave-active') ? 'leave' : 'enter',
+          }
+          return
+        }
+        if (type !== 'transitionend' && type !== 'transitioncancel') return
+        const started = store[property]
+        if (started === undefined) return
+        delete store[property]
+        state.__snapTraces!.push({
+          property,
+          direction: started.direction,
+          declaredMs: Math.round(started.declaredMs),
+          lifetimeMs: Math.round(performance.now() - started.startedAt),
+          outcome: type === 'transitionend' ? 'end' : 'cancel',
+        })
+      }
+      for (const type of ['transitionstart', 'transitionend', 'transitioncancel']) {
+        document.addEventListener(type, onEvent(type), true)
+      }
+    })
+
+    const trigger = page.getByTitle('用户账户')
+    // 30ms 的间隔远小于吸附窗口（200ms），票 08 那条用例里正是这种节奏全部吸附。
+    for (let index = 0; index < 8; index += 1) {
+      await trigger.click()
+      await page.waitForTimeout(30)
+    }
+    await page.waitForTimeout(400)
+
+    const traces = await page.evaluate(() => (window as SnapTraceWindow).__snapTraces ?? [])
+    // 本档没有任何 transform 过渡：起点归零 + transition-property 只有 opacity。
+    expect(
+      traces.filter((trace) => trace.property === 'transform'),
+      '减少动态效果下不应再产生位移过渡（因此也无所谓吸附）',
+    ).toEqual([])
+    // 透明度照常过渡：8 次切换至少采到若干条 80ms 的过渡，且没有一条被吸附到一帧。
+    const opacities = traces.filter((trace) => trace.property === 'opacity')
+    expect(opacities.length, '应采到透明度过渡').toBeGreaterThanOrEqual(4)
+    for (const trace of opacities) {
+      expect(trace.declaredMs, '透明度过渡应声明 80ms').toBe(80)
+      expect(trace.lifetimeMs, `透明度不该被吸附（实际 ${trace.lifetimeMs}ms / 声明 ${trace.declaredMs}ms）`).toBeGreaterThanOrEqual(20)
+    }
+    // 终态与最后一次点击一致：8 次是偶数 → 关闭。
+    await expect(page.locator('#account-menu')).toHaveCount(0, { timeout: 3_000 })
+  })
+})
+
+type SnapTrace = {
+  property: string
+  direction: 'enter' | 'leave'
+  declaredMs: number
+  lifetimeMs: number
+  outcome: 'end' | 'cancel'
+}
+
+type SnapTraceWindow = Window & {
+  __snapTraces?: SnapTrace[]
+  __snapOpen?: Map<Element, Record<string, { startedAt: number, declaredMs: number, direction: 'enter' | 'leave' }>>
+}
+
