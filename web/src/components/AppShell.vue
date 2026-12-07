@@ -726,7 +726,6 @@ function closeChangelog() {
       </div>
       <VoiceConnectionCard
         v-if="voice.joined"
-        :connected="voice.status === 'connected'"
         :status="voice.status"
         :guild-name="voice.connectedGuildName"
         :channel-name="voice.connectedChannelName"

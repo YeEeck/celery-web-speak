@@ -1,15 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { LogOut } from '@lucide/vue'
+import type { VoiceStatus } from '../stores/voice'
 
 // 组件按词汇表叫「连接卡片」；根类名沿用 e2e 冻结的旧名 .voice-connection-panel。
-// 语音连接区（票 02 从 AppShell 拆出）：只负责呈现这张连接卡片，并把「断开」抛给外壳，
+// 连接卡片（票 02 从 AppShell 拆出）：只负责呈现这张卡片，并把「断开」抛给外壳，
 // 不直接读 store。类名、DOM 层级与文案保持搬家前原样。
-// status 取值与 stores/voice-session.ts 的 VoiceStatus 一致，不做窄化，外壳可以直接透传
+// status 取自 stores/voice（store 从 voice-mute-deafen 透出 VoiceStatus），不做窄化，外壳可以直接透传
 // voice.status（joined 为真时实际只会是 connecting / connected / reconnecting）。
-type VoiceStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error'
-
-defineProps<{
-  connected: boolean
+// connected 由 status 派生：同一个事实只留一处，避免两个 prop 互相矛盾。
+const props = defineProps<{
   status: VoiceStatus
   guildName: string
   channelName: string
@@ -18,6 +18,7 @@ defineProps<{
   transmissionModeError: string
 }>()
 const emit = defineEmits<{ leave: [] }>()
+const connected = computed(() => props.status === 'connected')
 </script>
 
 <template>

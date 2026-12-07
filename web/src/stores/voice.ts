@@ -49,6 +49,7 @@ import {
 } from './voice-utils.ts'
 
 export type { VoiceParticipant, VoiceTransmissionMode } from './voice-utils.ts'
+export type { VoiceStatus } from './voice-mute-deafen.ts'
 
 export const useVoiceStore = defineStore('voice', () => {
   // 与连接无关的纯偏好（会话模块经 ctx 单向读取）。
