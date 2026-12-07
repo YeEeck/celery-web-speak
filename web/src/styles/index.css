@@ -5,6 +5,7 @@
 @import './controls.css';
 @import './components/AuthScreen.css';
 @import './components/AppShell.css';
+@import './components/VoiceConnectionCard.css';
 @import './components/VoiceChannel.css';
 @import './components/VoiceParticipantActionMenu.css';
 @import './components/UserControls.css';

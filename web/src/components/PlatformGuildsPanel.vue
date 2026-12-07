@@ -211,17 +211,17 @@ async function deleteGuild() {
         <span class="panel-header-actions">
           <button class="icon-button" type="button" title="平台账号与邀请码" @click="emit('accounts')"><UserCog :size="18" /></button>
           <button class="icon-button" type="button" title="刷新" :disabled="loading || busy" @click="refresh"><RefreshCw :size="18" /></button>
-          <button class="icon-button" type="button" title="关闭" @click="emit('close')"><X :size="21" /></button>
+          <button class="icon-button" type="button" title="关闭" @click="emit('close')"><X :size="20" /></button>
         </span>
       </header>
 
       <div class="platform-guild-layout">
         <aside class="platform-guild-list">
           <form class="platform-create-form" @submit.prevent="createGuild">
-            <h3><Plus :size="17" />创建服务器</h3>
+            <h3><Plus :size="18" />创建服务器</h3>
             <input ref="createNameInput" v-model.trim="newGuildName" maxlength="64" placeholder="服务器名称" aria-label="服务器名称" />
             <input v-model.trim="newOwnerUsername" maxlength="32" placeholder="所有者完整登录名" aria-label="所有者完整登录名" />
-            <button class="primary-button" type="submit" :disabled="busy || !newGuildName || !newOwnerUsername"><Plus :size="17" />创建</button>
+            <button class="primary-button" type="submit" :disabled="busy || !newGuildName || !newOwnerUsername"><Plus :size="18" />创建</button>
           </form>
           <TransitionGroup :name="listMotionEnabled ? 'motion-list' : undefined" tag="nav" aria-label="平台服务器列表">
             <button v-for="guild in guilds" :key="guild.id" type="button" :class="{ active: guild.id === selectedGuildId }" @click="selectedGuildId = guild.id">
@@ -243,7 +243,7 @@ async function deleteGuild() {
             <div><dt>状态</dt><dd>{{ selectedGuild.joined ? '已加入' : '未加入' }}</dd></div>
           </dl>
 
-            <button v-if="!selectedGuild.joined" class="primary-button" type="button" :disabled="busy" @click="joinGuild"><LogIn :size="17" />加入为服务器管理员</button>
+            <button v-if="!selectedGuild.joined" class="primary-button" type="button" :disabled="busy" @click="joinGuild"><LogIn :size="18" />加入为服务器管理员</button>
 
             <section class="platform-owner-action">
               <h3><ServerCog :size="18" />服务器名称</h3>

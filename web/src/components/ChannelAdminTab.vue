@@ -200,7 +200,7 @@ async function deleteChannel() {
         :class="{ active: channel.id === selectedChannelId }"
         @click="selectedChannelId = channel.id"
       >
-        <Radio :size="17" /><span>{{ channel.name }}</span>
+        <Radio :size="18" /><span>{{ channel.name }}</span>
       </button>
       <div class="category-heading"><span>文字频道</span></div>
       <button
@@ -211,13 +211,13 @@ async function deleteChannel() {
         :class="{ active: channel.id === selectedChannelId }"
         @click="selectedChannelId = channel.id"
       >
-        <Hash :size="17" /><span>{{ channel.name }}</span>
+        <Hash :size="18" /><span>{{ channel.name }}</span>
       </button>
     </aside>
 
     <div v-if="selectedChannel" class="channel-admin-detail">
       <header>
-        <span class="channel-admin-mark"><Hash v-if="selectedChannel.type === 'text'" :size="22" /><Radio v-else :size="22" /></span>
+        <span class="channel-admin-mark"><Hash v-if="selectedChannel.type === 'text'" :size="20" /><Radio v-else :size="20" /></span>
         <div><h3>{{ selectedChannel.name }}</h3><p>{{ selectedChannelTypeDetails?.label }}</p></div>
       </header>
       <dl class="guild-metadata">
@@ -250,7 +250,7 @@ async function deleteChannel() {
         </label>
         <label v-else><span>保留消息数量</span><input v-model.number="draft.messageRetention" type="number" min="100" max="5000" step="100" /></label>
         <div class="channel-admin-actions">
-          <button class="primary-button" :disabled="busy || !draft.name" @click="saveSettings"><Save :size="17" />保存频道设置</button>
+          <button class="primary-button" :disabled="busy || !draft.name" @click="saveSettings"><Save :size="18" />保存频道设置</button>
         </div>
       </section>
 
@@ -280,13 +280,13 @@ async function deleteChannel() {
       <section class="channel-create-dialog" role="dialog" aria-modal="true" aria-labelledby="channel-create-title">
         <header>
           <h3 id="channel-create-title">创建频道</h3>
-          <button class="icon-button" title="关闭" :disabled="busy" @click="closeCreateDialog"><X :size="19" /></button>
+          <button class="icon-button" title="关闭" :disabled="busy" @click="closeCreateDialog"><X :size="20" /></button>
         </header>
         <label><span>频道类型</span><select v-model="newChannelType" aria-label="频道类型"><option value="text">文字频道</option><option value="voice">语音频道</option></select></label>
         <label><span>频道名称</span><input ref="createNameInput" v-model.trim="newChannelName" maxlength="32" placeholder="频道名称" aria-label="新频道名称" @keydown.enter="createChannel" /></label>
         <div class="channel-create-actions">
           <button class="secondary-button" type="button" :disabled="busy" @click="closeCreateDialog">取消</button>
-          <button class="primary-button" type="button" :disabled="busy || !newChannelName" @click="createChannel"><Plus :size="17" />创建</button>
+          <button class="primary-button" type="button" :disabled="busy || !newChannelName" @click="createChannel"><Plus :size="18" />创建</button>
         </div>
       </section>
     </div>

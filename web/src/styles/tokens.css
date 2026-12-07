@@ -1,6 +1,20 @@
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-  font-synthesis: none;
+  /* 字体族与回退顺序（票 08）：
+     ① font-family 是「逐字符」回退——浏览器按顺序找**第一个有该字形**的族，不是「整段文字用第一个字体」。
+     ② 所以顺序的语义是：拉丁显式族（Inter → 各平台 UI 拉丁字体）→ CJK 显式族 → 通用族（ui-sans-serif / system-ui / sans-serif）。
+     ③ CJK 显式族必须早于通用族：通用族里 CJK 由平台 UI 字体决定（Windows 看区域设置、Linux 看 fontconfig），
+        中英混排时会与拉丁字形不是同一套字重与基线，「糊」在这里。
+     ④ CJK 显式族必须晚于拉丁显式族：CJK 字体（雅黑/苹方）都带拉丁字形，放到最前面会让英文也用它们，
+        英文界面跟着变丑。先让 "Segoe UI" / -apple-system 把拉丁吃掉，它们没有 CJK 字形，中文自然继续往下落到 CJK。
+     ⑤ 显式写出 PingFang SC / Hiragino Sans GB / Microsoft YaHei / Noto Sans SC 四家，覆盖 macOS / Windows / Linux。 */
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
+  /* 合成粗体（ADR-0051）：font-synthesis 只决定「字体本身没有那个字重时，浏览器要不要自己加粗」。
+     不要写回 none —— Linux 最小镜像里唯一的 CJK 面是 Droid Sans Fallback，只有 regular 一档，
+     none 会让页面上每个 <strong> 与 font-weight ≥ 600 静默退回 regular：「加粗」在中文里等于不存在，
+     频道名、参与者名、消息作者一起变平，与设计稿差一整档字重。
+     只放开 weight；斜体与小型大写仍然不合成（全仓没有 font-style: italic 依赖）。 */
+  font-synthesis: weight;
   text-rendering: optimizeLegibility;
   --dur-fast: 100ms;
   --dur: 150ms;
@@ -19,37 +33,72 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --rail: #17181a;
-  --sidebar: #2b2d31;
-  --main: #313338;
-  --panel: #232428;
-  --elevated: #383a40;
-  --input: #1e1f22;
-  --hover: #35373c;
-  --active: #404249;
-  --line: #3f4147;
+  /* 暗色面阶（由深到浅）：rail → 凹陷面 → 侧栏 → 表头 → 主区 → 弹层 → 菜单。
+     这是本轮唯一一次整体改底色：目标不是「拉开明度差」，而是把整块板压深一档，
+     让浅色文字（#f2f3f5）与面板有充足的分离余量——原先 #313338 的主区偏亮，
+     长时间看是「灰蒙蒙一片」，而不是「深色主题」。
+     相邻面之间仍只差 1.02~1.13，层次照旧由 --hairline 承担，不靠色阶硬撑；
+     所以任何一档单独拿出来都不会突兀，改动可以逐档回退。 */
+  --rail: #0e0f12;
+  --sidebar: #15171b;
+  --main: #1b1d22;
+  /* 凹陷面：输入框、编辑器、语音/用户控制条。比主区更深，读作「陷进去」。
+     与主区 1.08:1——刚好够看出边界，又不会在页脚切出一条硬边。 */
+  --inset: #131519;
+  /* 聊天表头的窄带：夹在主区（#1b1d22）与侧栏（#15171b）之间，
+     让两个 49px 表头并排时都有底色，不会一边有色一边透明。 */
+  --header: #17191d;
+  --panel: #212328;
+  --elevated: #25272c;
+  --input: #131519;
+  --hover: rgba(255,255,255,.06);
+  /* 自带不透明底的元素专用悬停色：它们静止时就有一层实底（--main / --sidebar），
+     半透明的 --hover 会把这层实底整个换掉、再叠到父面上，合成色反而比它**自己的静止色**更暗。
+     这类元素（.rail-status / .setting-toggle / .toggle-list label / .theme-mode-group button /
+     .changelog-entry-button / .invite-row）hover 时用这个值替换静止底。
+     它与 --active 的关系与 --hover 一致：悬停永远弱于常驻底（#222429 < #26282c）。
+     面阶整体压深一档后两者同步下移，明度关系不变。
+     （例外：底栏的语音感应 pill 把它当静止底，见 CONTEXT.md 的「悬停层」。） */
+  --hover-solid: #222429;
+  --active: #26282c;
+  /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
+     暗色沿用 --active 的值，浅色 rail 变深后 --active 只有 1.14:1，另取更深的 #bcbec3。
+     两个主题都显式定义，使用处不再回退。 */
+  --rail-line: #26282c;
+  /* 组件边框/列表分隔。面阶压深后必须跟着上移，否则在 --elevated（#25272c）上只剩 1.03:1——
+     菜单与弹层的分隔线会整条消失。取 #2e3037：主区 1.28（原 1.24）、侧栏 1.36（原 1.35）、
+     浮层 1.13（原 1.11），与压深前各面对处的量级一一对上。 */
+  --line: #2e3037;
+  /* 层次发丝线：四列之间与两个表头之下共用。与 --line（组件边框/列表分隔）是两种语义。
+     面阶压深后 .065 在侧栏上有 1.18:1，比原来更抢眼；降到 .05 回到 1.14:1 左右的量级。 */
+  --hairline: rgba(255,255,255,.05);
   --text: #f2f3f5;
   --muted: #b5bac1;
-  --faint: #80848e;
-  --green: #23a559;
+  --faint: #a3a7af;
+  --success: #35c06e;
+  /* 绿底上的前景色。两个主题方向相反：暗色 --success 亮，要深墨；浅色 --success 暗，要白。
+     写死任一边都会在另一边掉到 3:1 以下。 */
+  --on-success: #17181a;
+  /* 离线成员行的文字色：比 --muted 暗/亮一档，但不借用 --faint
+     （ADR-0046：--faint 只用于禁用态与占位符，离线成员仍可点开资料，不是禁用）。
+     侧栏上 5.57:1，与在线行（--muted 7.07）差一档仍可辨。 */
+  --offline-fg: #a0a5ad;
   --yellow: #f0b232;
+  /* 黄底上的前景色：暗色 --yellow 亮，要深墨；浅色 --yellow 暗，要白。 */
+  --on-warning: #1a1a1a;
   --red: #da373c;
   --red-hover: #a1282c;
-  --surface: #232428;
-  --tab-bar: #292a2e;
-  --auth-border: #111214;
-  --border-strong: #17181b;
-  --border-soft: #1f2023;
-  --border-input: #1b1c1f;
-  --border-panel: #26272b;
-  --row-hover-bg: rgba(35,36,40,.35);
-  --row-active-bg: rgba(78,80,88,.56);
-  --scrollbar: #4e5058;
+  /* 底部控制条沿用凹陷面：与输入框同一块「陷进去」的区域。 */
+  --surface: #131519;
+  --tab-bar: #212328;
+  --auth-border: #0a0b0d;
+  --border-strong: #0a0b0d;
+  --border-input: #0a0b0d;
+  /* 面阶压深后原 #4e5058 在凹陷面上只有 1.68:1（原 2.05），滚动条会看不清。
+     取 #42454c：凹陷面 1.90、主区 1.76，回到压深前的可见度量级。 */
+  --scrollbar: #42454c;
   --danger-fg: #ff7a7e;
-  --success-fg: #52d987;
-  --link-fg: #9aa4ff;
-  --code-fg: #aeb5ff;
-  --role-blue: #6ea6e8;
+  --accent-2: #9aa4ff;
   --faint-icon: #5b5d64;
   --warning-bg: #3a3324;
   --range-thumb-center: #f2f3f5;
@@ -59,50 +108,105 @@
   --invite-exhausted-bg: #4e4228;
   --invite-expired-fg: #c5c7cc;
   --invite-expired-bg: #45464b;
+  /* 连接卡片：已连接时的「底 + 边 + 标题」三件套（ADR-0048）。它们随「语音已连接」这一个
+     业务态成对出现，与邀请状态那三支同理，**不并入 --success**——并进通用成功色会把
+     「这条链路通着」重新压成「一切正常」，而那正是 ADR-0046 拆开的语义。
+     对比度按配对算（前景压在**自己的卡片底色**上，不是压在侧栏上）：
+     标题 #3ddb84 on #182623 = 8.70:1；副行 --muted #b5bac1 on #182623 = 8.03:1，均超 AA。 */
+  --connection-card-bg: #182623;
+  --connection-card-border: #1a3028;
+  --connection-card-fg: #3ddb84;
+  /* 「开关已开启」的淡底，与 --success 成对使用：前景压在**自己的淡底**上，不是压在 --surface 上。
+     配对对比度 #35c06e on #1e3a2a = 5.26:1（图标按非文本 3:1 判定）。
+     它**不并入 --active**——--active 是中性常驻底，并进去会让「开着」重新失去颜色，
+     和旁边三个中性开关混成一片。 */
+  --toggle-on-bg: #1e3a2a;
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --rail: #ffffff;
+  /* 浅色 rail 不再与主区同白：与主区 1.26:1、与侧栏 1.14:1，四列靠色阶 + 发丝线分开。 */
+  --rail: #e3e5e8;
   --sidebar: #f2f3f5;
   --main: #ffffff;
+  /* 浅色的「凹陷面」方向与暗色一致：比主区更深。暗色是 #131519 压在 #1b1d22 上（1.08:1），
+     这里 #f4f5f7 压在 #ffffff 上（1.06:1），同量级、同语义。 */
+  --inset: #f4f5f7;
+  /* 浅色表头窄带（同暗色语义）：比主区略深，与侧栏 #f2f3f5 只差一点点。 */
+  --header: #f4f5f7;
   --panel: #f2f3f5;
   --elevated: #ebedef;
   --input: #ffffff;
-  --hover: #e0e1e5;
+  /* 悬停与暗色同语义：都是半透明叠加层。暗色向上叠白，浅色向下叠黑——
+     视觉方向一致（都是「浮起来 / 变亮」的相对方向），浅色下表现为变深。
+     强度按 L* 差对齐暗色：暗色 .06 白 ΔL*≈5.5，这里 .06 黑 ΔL*≈5.3。 */
+  --hover: rgba(0,0,0,.06);
+  /* 自带不透明底的元素专用（见暗色块同名 token）。浅色取改动前的实色 #e0e1e5，
+     比 --active #d4d7dc 浅一档：悬停比常驻选中弱，与暗色的先后关系一致。 */
+  --hover-solid: #e0e1e5;
   --active: #d4d7dc;
+  /* rail 内部分隔线（.rail-divider / .rail-account 的上下分界线）专用。
+     --active 在 rail 上只有 1.14:1（ΔL*≈5），rail 变深后分隔线会糊掉；
+     取 #bcbec3 恢复到 rail 变深之前的观感（ΔL*≈14）。 */
+  --rail-line: #bcbec3;
   --line: #dcdee1;
-  --text: #060607;
+  /* 与暗色同一语义的层次发丝线。实测：main 1.22 / 侧栏 1.22 / rail 1.22，
+     与暗色 rgba(255,255,255,.065) 的 1.22 / 1.22 / 1.19 同量级——看得见但克制。 */
+  --hairline: rgba(0,0,0,.09);
+  /* 正文不再用近纯黑 #060607（20.25:1 过冲）：取深灰 #1b1d22，
+     主区 16.86 / 侧栏 15.19 / 编辑器 14.37 / rail 13.36，全部远超 4.5:1。 */
+  --text: #1b1d22;
   --muted: #596162;
-  --faint: #94989c;
-  --green: #1d8a47;
-  --yellow: #c69520;
+  /* 弱化色只留给禁用态与占位符（票 01 已收敛）。
+     spec 定的 #676c75 在 --elevated 上是 4.4972（工具判 large-text-only，只是四舍五入成 4.50），
+     差 0.003 未达标；上移两格取 #676b74：白 5.34 / #f2f3f5 4.81 / #ebedef 4.55。 */
+  --faint: #676b74;
+  /* 旧值 #1d8a47 在白 / 侧栏 / 抬高面上只有 4.39 / 3.96 / 3.74，都不达 AA。
+     往中间收一档取 #167a3f：5.40 / 4.86 / 4.60 全过；同时比旧值暗，做背景也不刺眼。
+     --invite-active-fg（邀请业务态）不并入 --success，保持原值。 */
+  --success: #167a3f;
+  --on-success: #ffffff;
+  /* 旧值 #c69520 作为文字在三种底色上只有 2.72 / 2.45 / 2.32——而票 05 之后它正是「过渡/降级」
+     的唯一信号（rail 连接中、表头正在连接、语音重连、静音说话提醒），表达不出来就等于没有。
+     取 #80600e：白 5.84 / 侧栏 5.26 / 抬高面 4.97 / rail 4.63 / 警示底 5.41，全部 ≥4.5。 */
+  --yellow: #80600e;
+  /* 黄底上的前景色：暗色黄亮要深墨，浅色黄暗要白。同 --on-success 的理由。 */
+  --on-warning: #ffffff;
+  /* 离线成员行文字色（同暗色语义）：侧栏上 4.83:1，与在线行（--muted 5.71）差一档。 */
+  --offline-fg: #666b73;
   --red: #c0343a;
   --red-hover: #8f262b;
   --surface: #ebedef;
   --tab-bar: #ebedef;
   --auth-border: #dcdee1;
   --border-strong: #c4c6ca;
-  --border-soft: #e3e5e8;
   --border-input: #c4c6ca;
-  --border-panel: #dcdee1;
-  --row-hover-bg: rgba(0,0,0,.04);
-  --row-active-bg: rgba(0,0,0,.07);
   --scrollbar: #c4c6ca;
   --danger-fg: #c0343a;
-  --success-fg: #1d8a47;
-  --link-fg: #4752c4;
-  --code-fg: #4752c4;
-  --role-blue: #3b6fa8;
+  --accent-2: #4752c4;
   --faint-icon: #b5bac1;
   --warning-bg: #fdf6e3;
   --range-thumb-center: #ffffff;
-  --invite-active-fg: #1d8a47;
+  /* 邀请状态是成对的「前景 + 淡底」，前景压在**自己那档淡底**上，不是压在 --main 上，
+     所以按配对算对比度。旧值在配对下 active 3.62 / expired 4.03 不达 AA（exhausted 4.84 达标）。
+     active 取 #0d6631（5.84）、expired 取 #53565a（5.65）。暗色三对 5.57 / 6.00 / 5.57 本就达标，不动。
+     这三支仍不并入 --success（ADR-0046）：它们随业务状态成对出现，并进去会压掉「邀请可用」的语义。 */
+  --invite-active-fg: #0d6631;
   --invite-active-bg: #d4f0dd;
   --invite-exhausted-fg: #8a6210;
   --invite-exhausted-bg: #fdf0d0;
-  --invite-expired-fg: #6a6c70;
+  --invite-expired-fg: #53565a;
   --invite-expired-bg: #e0e1e5;
+  /* 连接卡片（语义同暗色块同名 token）：暗色的绿底亮，要浅绿前景；浅色的绿底淡，要深绿前景。
+     同样是成对出现、不并入 --success（理由同 --invite-*）。
+     对比度仍按配对算：标题 #0d6631 on #e6f4ea = 6.24:1；副行 --muted #596162 on #e6f4ea = 5.59:1。 */
+  --connection-card-bg: #e6f4ea;
+  --connection-card-border: #b7dfc4;
+  --connection-card-fg: #0d6631;
+  /* 「开关已开启」的淡底（语义同暗色块同名 token）：浅色 --success 深，淡底就浅。
+     配对对比度 #167a3f on #d4f0dd = 4.45:1（非文本 ≥3:1）。
+     同样不并入 --active（理由同暗色块）。 */
+  --toggle-on-bg: #d4f0dd;
 }
 
 [data-accent="indigo"] {

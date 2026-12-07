@@ -155,7 +155,7 @@ function selectUser(userId: number) {
     <aside class="admin-user-list">
       <form class="member-add-form" @submit.prevent="addMember">
         <input v-model.trim="memberUsername" aria-label="成员完整登录名" placeholder="完整登录名" />
-        <button class="icon-button" type="submit" title="添加成员" :disabled="busy || !memberUsername"><UserPlus :size="17" /></button>
+        <button class="icon-button" type="submit" title="添加成员" :disabled="busy || !memberUsername"><UserPlus :size="18" /></button>
       </form>
       <button
         v-for="member in manageableUsers"
@@ -180,7 +180,7 @@ function selectUser(userId: number) {
         <button class="secondary-button danger-text" @click="removeMember"><UserMinus :size="16" />移出服务器</button>
         <button v-if="app.isPlatformAdmin && selectedUser.hasAvatar" class="secondary-button danger-text" @click="removeAvatar"><Trash2 :size="16" />移除头像</button>
       </template>
-      <p v-else-if="moderationPermission.reason" class="permission-note"><ShieldCheck :size="17" />{{ moderationPermission.reason }}</p>
+      <p v-else-if="moderationPermission.reason" class="permission-note"><ShieldCheck :size="18" />{{ moderationPermission.reason }}</p>
 
       <template v-if="canManageRoles && selectedUser.role !== 'owner'">
         <label><span>服务器角色</span><select :value="selectedUser.role" @change="setRole(($event.target as HTMLSelectElement).value as GuildRole)"><option value="member">普通成员</option><option value="admin">服务器管理员</option></select></label>

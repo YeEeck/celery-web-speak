@@ -1,12 +1,30 @@
-.member-list { min-width: 0; overflow-y: auto; background: var(--sidebar); padding: 16px 8px; }
+/* 左缘发丝线：宽屏下分隔主区与成员栏，窄屏抽屉态分隔抽屉与底下的主区。
+   成员栏收起时由 .app-shell.members-collapsed 显式撤掉，避免留下悬空的线。 */
+.member-list { min-width: 0; overflow-y: auto; border-left: 1px solid var(--hairline); background: var(--inset); padding: 16px 8px; }
 .member-list section + section { margin-top: 22px; }
-.member-list h3 { padding: 0 8px 6px; color: var(--faint); font-size: 10px; text-transform: uppercase; }
-.member-row { min-height: 44px; border-radius: 4px; padding: 5px 8px; display: flex; align-items: center; gap: 9px; color: var(--muted); transition: var(--t-colors); cursor: pointer; }
+.member-list h3 { padding: 0 8px 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+.member-row { min-height: 44px; border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; gap: 9px; color: var(--muted); transition: var(--t-colors); cursor: pointer; }
+/* 离线行只降一档文字色，不整行降透明度——整行降透明度会连头像、角色徽记一起糊掉，
+   读起来是「这个人从列表里消失了」而不是「他离线了」。单独取 --offline-fg 而不借用
+   --faint：--faint 已收敛给禁用态与占位符，而离线成员仍可点开资料，不是禁用。
+   实测侧栏：浅 4.83 / 暗 5.57，都 ≥4.5；
+   在线行是 --muted（5.71 / 7.07），差一档仍可辨。悬停与选中态照旧回到 --text。 */
+.member-row.offline,
+.member-row.offline small { color: var(--offline-fg); }
 .member-row + .member-row { margin-top: 2px; }
 .member-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--brand); }
-.member-row:hover { background: var(--hover); color: var(--text); }
-.member-row.active { background: var(--hover); color: var(--text); }
+.member-row:hover { background: var(--hover); }
+.member-row.active { background: var(--active); }
+/* 悬停与选中态整行回到正文色。small 也要单列一条：.member-row small 的选择器
+   权重低于 .member-row:hover，但 .member-row.offline small 高于它——不写就会出现
+   「离线行悬停后名字变亮、@handle 还停在离线色」。 */
+.member-row:hover,
+.member-row:hover small,
+.member-row.active,
+.member-row.active small { color: var(--text); }
 .member-row > span:nth-child(2) { min-width: 0; flex: 1; display: grid; }
 .member-row strong, .member-row small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.member-row small { color: var(--faint); font-size: 10px; }
-.member-row.offline { opacity: .48; }.client-type { color: var(--faint); flex-shrink: 0; }.guild-role { color: var(--yellow); }.channel-role { color: var(--role-blue); }
+.member-row small { color: var(--muted); font-size: 11px; }
+.client-type { color: var(--faint); flex-shrink: 0; }
+.guild-role { color: var(--yellow); }
+.channel-role { color: var(--accent-2); }

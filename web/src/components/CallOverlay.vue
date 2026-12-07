@@ -81,7 +81,7 @@ function toggleMute() {
         <template v-else-if="voice.callStatus === 'outgoing'">
           <span class="call-overlay-status">正在呼叫…</span>
           <button class="call-action hangup" type="button" title="取消" aria-label="取消" @click="cancel">
-            <PhoneOff :size="24" />
+            <PhoneOff :size="20" />
           </button>
         </template>
 
@@ -89,10 +89,10 @@ function toggleMute() {
           <span class="call-overlay-status">来电</span>
           <div class="call-overlay-actions">
             <button class="call-action accept" type="button" title="接听" aria-label="接听" @click="accept">
-              <Phone :size="24" />
+              <Phone :size="20" />
             </button>
             <button class="call-action reject" type="button" title="拒绝" aria-label="拒绝" @click="reject">
-              <PhoneOff :size="24" />
+              <PhoneOff :size="20" />
             </button>
           </div>
           <button class="call-overlay-block-temporary" type="button" @click="rejectAndBlockTemporarily">
@@ -111,11 +111,11 @@ function toggleMute() {
               :aria-label="voice.callMicrophoneMuted ? '取消麦克风静音' : '麦克风静音'"
               @click="toggleMute"
             >
-              <MicOff v-if="voice.callMicrophoneMuted" :size="24" />
-              <Mic v-else :size="24" />
+              <MicOff v-if="voice.callMicrophoneMuted" :size="20" />
+              <Mic v-else :size="20" />
             </button>
             <button class="call-action hangup" type="button" title="挂断" aria-label="挂断" @click="hangup">
-              <PhoneOff :size="24" />
+              <PhoneOff :size="20" />
             </button>
           </div>
         </template>

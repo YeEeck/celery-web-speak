@@ -1,14 +1,15 @@
 .app-shell { --member-column: 264px; height: 100%; display: grid; grid-template-columns: 80px 300px minmax(360px, 1fr) var(--member-column); grid-template-rows: minmax(0, 1fr); background: var(--main); transition: grid-template-columns var(--motion-spatial) var(--motion-ease-out); }
 .app-shell.members-collapsed { --member-column: 0px; }
 .app-shell > .member-list { min-width: 0; opacity: 1; transition: opacity var(--motion-float) var(--motion-ease-out), visibility 0s linear; }
-.app-shell.members-collapsed > .member-list { visibility: hidden; opacity: 0; pointer-events: none; transition: opacity var(--motion-exit-float) var(--motion-ease-in), visibility 0s linear var(--motion-exit-float); }
+/* 成员栏收起后轨道宽 0，成员栏自身的 padding 会溢出到视口外；显式撤掉左缘发丝线，不留悬空的线。 */
+.app-shell.members-collapsed > .member-list { visibility: hidden; opacity: 0; pointer-events: none; border-left: 0; transition: opacity var(--motion-exit-float) var(--motion-ease-in), visibility 0s linear var(--motion-exit-float); }
 #voice-audio-root { position: fixed; width: 0; height: 0; overflow: hidden; }
 .action-toast-stack { position: fixed; z-index: 100; top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
-.action-toast { position: relative; width: max-content; max-width: calc(100vw - 32px); min-height: 38px; padding: 9px 30px 9px 14px; border: 1px solid var(--border-strong); border-left: 3px solid var(--green); border-radius: 6px; display: flex; align-items: center; gap: 10px; background: var(--elevated); color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,.4); font-size: 13px; pointer-events: auto; }
+.action-toast { position: relative; width: max-content; max-width: calc(100vw - 32px); min-height: 38px; padding: 9px 30px 9px 14px; border: 1px solid var(--border-strong); border-left: 3px solid var(--success); border-radius: 6px; display: flex; align-items: center; gap: 10px; background: var(--elevated); color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,.4); font-size: 13px; pointer-events: auto; }
 .action-toast > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .action-toast.error { border-left-color: var(--red); }
 .action-toast.warning { border-left-color: var(--yellow); }
-.action-toast-close { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.action-toast-close { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
 .action-toast-close:hover { background: var(--hover); color: var(--text); }
 .poke-prompt-stack { position: fixed; z-index: 96; top: calc(max(16px, env(safe-area-inset-top)) + 52px); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
 .poke-prompt { width: max-content; max-width: calc(100vw - 32px); min-height: 38px; padding: 9px 14px; border: 1px solid var(--border-strong); border-radius: 6px; display: flex; align-items: center; background: var(--elevated); color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,.4); font-size: 13px; }
@@ -16,65 +17,86 @@
 .poke-prompt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .poke-prompt-suffix { flex: 0 0 auto; margin-left: 0.25em; }
 .guild-rail { background: var(--rail); padding: 12px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: hidden; }
-.rail-logo { width: 52px; height: 52px; border-radius: 22%; overflow: hidden; flex: 0 0 auto; transition: var(--t-colors); }
+.rail-logo { width: 52px; height: 52px; border-radius: 6px; overflow: hidden; flex: 0 0 auto; transition: var(--t-colors); }
 .rail-logo:hover { opacity: .85; }
-.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 22%; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
+.guild-button { position: relative; width: 52px; height: 52px; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: transparent; cursor: pointer; flex: 0 0 auto; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
 .guild-icon { display: block; width: 100%; height: 100%; }
 .guild-initial { width: 100%; height: 100%; display: grid; place-items: center; background: var(--sidebar); color: var(--muted); font-size: 20px; font-weight: 750; transition: var(--t-colors); }
 .guild-button:not(.add-guild):not(.platform-manage):hover { transform: scale(1.08); }
 .guild-button.active { border-color: var(--brand); }
 .guild-button.metadata-only { opacity: .52; }
-.guild-button.add-guild { display: grid; place-items: center; color: var(--green); background: transparent; }
-.guild-button.add-guild:hover { background: var(--hover); }
+/* 「创建服务器」是动作不是状态，不占绿色；与同排的 .platform-manage 一致。 */
+.guild-button.add-guild { display: grid; place-items: center; color: var(--muted); background: transparent; }
+.guild-button.add-guild:hover { background: var(--hover); color: var(--text); }
 .guild-button.platform-manage { display: grid; place-items: center; color: var(--muted); background: transparent; transition: var(--t-colors); }
 .guild-button.platform-manage:hover { background: var(--hover); color: var(--text); }
 .guild-unread { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 37px; border: 2px solid var(--rail); border-radius: 50%; background: var(--brand); }
-.rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--active); }
+/* rail 内部分隔线：浅色 rail 变深后 --active 只有 1.14:1，改用 --rail-line。
+   两个主题都在 tokens.css 里显式定义（暗色的值与 --active 相同），这里不做隐式回退。 */
+.rail-divider { width: 36px; height: 2px; flex: 0 0 auto; background: var(--rail-line); }
 .rail-status { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; background: var(--sidebar); color: var(--faint); transition: var(--t-colors); }
-.rail-status:hover { background: var(--hover); }
-.rail-status.online { color: var(--green); }
+/* 圆盘自带 --sidebar 实底，半透明的 --hover 会把这层实底整个换掉再叠到 rail 上，
+   合成色反而比圆盘自己的静止色更暗（暗色 −6/−7/−9，浅色 −29/−28/−27）。
+   自带不透明底的元素用 --hover-solid 替换静止底，方向重新向上。 */
+.rail-status:hover { background: var(--hover-solid); }
+/* 三态一起定：正常态绿、过渡态黄、断开红（ADR-0050）。
+   正常态**常显**是有意的：这枚图标是 rail 顶部唯一「这条链路还通着」的记号，
+   藏起来会在 logo 下面空出一格，用户读到的是「图标没了」而不是「一切正常」；
+   状态图标一旦只在异常时出现，用户也永远学不会它本来在那儿。
+   绿在这里说的是「链路通着」，走既有的 --success，不新增 token、不新增色。 */
+.rail-status.online { color: var(--success); }
 .rail-status.connecting { color: var(--yellow); }
-.rail-status.offline { color: var(--muted); }
+.rail-status.offline { color: var(--danger-fg); }
 .rail-scroll { flex: 1 1 auto; width: 100%; min-height: 0; padding: 3px 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .rail-scroll::-webkit-scrollbar { display: none; }
-.rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--active); display: grid; place-items: center; gap: 6px; }
+.rail-account { flex: 0 0 auto; width: 52px; padding-top: 10px; border-top: 2px solid var(--rail-line); display: grid; place-items: center; gap: 6px; }
 .account-trigger { position: relative; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; cursor: pointer; }
 .account-trigger:hover .avatar { filter: brightness(1.08); }
 .account-trigger[aria-expanded="true"] .avatar { box-shadow: 0 0 0 2px var(--brand); }
 .rail-account .presence-dot { border-color: var(--rail); }
 
-.channel-sidebar { min-width: 0; display: flex; flex-direction: column; background: var(--sidebar); }
-.guild-title { height: 49px; flex: 0 0 49px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px 0 16px; border-bottom: 1px solid var(--border-soft); box-shadow: 0 1px 0 rgba(0,0,0,.22); }
+/* 层次发丝线：每条线挂在右侧那个层次面的左缘，只画一条，不在相邻面重复画。
+   box-sizing: border-box（base.css）保证 border 吃进盒宽，四列 grid 轨道不变、不撑宽。 */
+.channel-sidebar { min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--hairline); background: var(--sidebar); }
+.guild-title { height: 49px; flex: 0 0 49px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px 0 16px; border-bottom: 1px solid var(--hairline); }
 .guild-title span { min-width: 0; display: grid; }
 .guild-title > span { flex: 1; }
 .guild-title strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.guild-title small { color: var(--faint); font-size: 11px; margin-top: 1px; }
-.guild-actions-trigger[aria-expanded="true"] { color: var(--text); background: var(--hover); }
+.guild-title small { color: var(--muted); font-size: 11px; margin-top: 1px; }
+.guild-actions-trigger[aria-expanded="true"] { color: var(--text); background: var(--active); }
 .channel-scroll { flex: 1; overflow-y: auto; padding: 12px 8px; }
 .guild-empty { padding: 24px 12px; color: var(--muted); line-height: 1.6; }
-.category-heading { height: 28px; display: flex; align-items: center; padding: 0 2px 0 8px; color: var(--faint); font-size: 11px; font-weight: 750; text-transform: uppercase; }
-.channel-row { width: 100%; min-height: 42px; padding: 5px 9px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.category-heading { height: 28px; display: flex; align-items: center; padding: 0 2px 0 8px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
+.channel-row { position: relative; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .voice-channel-block + .voice-channel-block, .channel-scroll > .channel-row + .channel-row { margin-top: 4px; }
 .channel-row:hover { color: var(--text); background: var(--hover); }
-.channel-row.active { color: var(--text); background: var(--row-active-bg); }
+/* 激活行（ADR-0046 / ADR-0049）：两种「我在这儿」共用**同一副形状**——常驻底色 + 行左缘 3px 品牌竖条。
+   - .selected：文字频道的导航选中，「我正在看它」。
+   - .connected：语音频道里我正在里面。语音没有「查看」这层语义（点它就是进去），
+     所以整行点亮是这一行唯一说得清的激活状态，两行同时亮是常态（ADR-0049）。
+   竖条用绝对定位的伪元素，而不是 border-left 或 inset box-shadow：
+   - border-left 会吃进盒宽，选中/未选中行宽不同 → 点选频道时文字左右跳；
+   - inset box-shadow 不占位，但整条高 48px 且跟随行的 10px 圆角，两端被切圆，
+     读起来是「行的一条左边框」，与「边框」那套语义撞车。
+   伪元素不占位、不挤文字，两端按自己的 6px 圆角收口、高度收到 20px（48 − 14 − 14），
+   读作「行首的一个记号」而不是「行的一条边」。
+   注意：3px 宽的竖条上声明 6px，CSS 会按边长把圆角钳制成 1.5px（= 3px 宽的一半），
+   渲染出来是一根几乎平头的短线——这正是想要的「记号」而不是「药丸」。
+   这条钳制见 docs/visual-scale.md 的圆角节。不要把 6px 当成笔误改回 2px：
+   声明 2px 同样会被钳到 1.5px，结果一样，改它只会让这里与「圆角三档 6/10/999」对不上。
+   行高一动（min-height 与 padding 一起），竖条的上/下内缩必须跟着重算：
+   48px 行留 14px 内缩 → 竖条 20px；回到 42px 行时内缩是 11px。 */
+.channel-row.selected, .channel-row.connected { color: var(--text); background: var(--active); }
+.channel-row.selected::before, .channel-row.connected::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 6px; background: var(--brand); }
+/* 过渡态（连接中 / 重连中）的行尾提示：一个黄点，**不点亮整行**——「还没连上」不许冒充「已连接」。
+   黄与语音连接卡片的过渡圆点是同一套语言。真的连上之后连这个点也撤掉：
+   整行提亮已经把「我在里面」说完了，再挂一个绿点只是同一件事说第二遍（ADR-0049）。 */
+.channel-connection-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); }
 .channel-label { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .channel-label strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.channel-label small { color: var(--faint); font-size: 11px; font-weight: 500; }
-.channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 10px; font-weight: 750; }
+.channel-label small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.channel-unread { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; background: var(--brand); color: white; font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; }
 
-.voice-connection-panel { min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
-.voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
-.connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
-.voice-connection-summary > span:nth-child(2) { flex: 1; min-width: 0; display: grid; }
-.voice-disconnect-button { flex: 0 0 auto; }
-.voice-connection-panel strong { color: var(--success-fg); font-size: 12px; }
-.voice-connection-panel small { color: var(--muted); font-size: 10px; }
-.voice-connection-detail { min-width: 0; display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
-.voice-connection-location { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.voice-connection-bitrate { flex: 0 0 auto; }
-.voice-control-error { color: var(--danger-fg); font-size: 10px; line-height: 1.35; }
-.voice-call-deafen-notice { display: flex; align-items: baseline; gap: 6px; margin: 0; color: var(--yellow); font-size: 11px; font-weight: 600; }
-.voice-call-deafen-notice small { color: var(--muted); font-size: 10px; font-weight: 400; }
 .voice-overlay-row { min-height: 48px; padding: 6px 8px; display: flex; align-items: center; gap: 8px; background: var(--surface); border-bottom: 1px solid var(--border-input); }
 
 .drawer-scrim { display: none; }.mobile-only { display: none; }

@@ -4,7 +4,7 @@
 .auth-brand p { margin-top: 9px; color: var(--muted); font-size: 16px; }
 .auth-panel { width: min(420px, calc(100% - 48px)); align-self: center; justify-self: center; }
 .auth-panel header { margin: 28px 0 24px; }
-.auth-panel h2 { font-size: 25px; }
+.auth-panel h2 { font-size: 20px; }
 .auth-panel header p { margin-top: 8px; color: var(--muted); }
 .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
 .auth-tabs button { border: 0; padding: 12px 6px; background: transparent; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; transition: var(--t-colors); }

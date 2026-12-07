@@ -19,13 +19,16 @@ const voice = useVoiceStore()
 const toast = useToastStore()
 const selectedId = ref<number | null>(null)
 
-const connected = computed(() => voice.joined && voice.connectedChannelId === props.channel.id)
+// joined：我加入了这个频道（连接中 / 已连接 / 重连中都算），决定参与者列表与副行计数。
+// connected：真的连上了，决定整行提亮与行尾不留任何记号（ADR-0049）。
+const joined = computed(() => voice.joined && voice.connectedChannelId === props.channel.id)
+const connected = computed(() => joined.value && voice.status === 'connected')
 const roomState = computed(() => app.voiceRooms.find((room) => room.channelId === props.channel.id))
 const previewParticipants = computed(() => roomState.value?.participants ?? [])
 const statusLabel = computed(() => {
   if (voice.connectedChannelId === props.channel.id && voice.status === 'connecting') return '正在连接'
   if (voice.connectedChannelId === props.channel.id && voice.status === 'reconnecting') return '正在重连'
-  const count = connected.value ? voice.participants.length : previewParticipants.value.length
+  const count = joined.value ? voice.participants.length : previewParticipants.value.length
   if (count > 0) return `${count} 人已连接`
   if (voice.connectedChannelId === props.channel.id && voice.status === 'error') return '连接失败'
   return '点击加入'
@@ -91,7 +94,7 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
 <template>
   <section class="voice-channel-block">
     <button
-      :class="['channel-row', { active: connected }]"
+      :class="['channel-row', { connected }]"
       :disabled="voice.status === 'connecting'"
       @click="joinChannel"
       @contextmenu.prevent="openContextMenu"
@@ -102,10 +105,14 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
         <strong>{{ channel.name }}</strong>
         <small>{{ statusLabel }}</small>
       </span>
-      <ChevronRight v-if="!connected" :size="16" />
+      <!-- 连接态（ADR-0049）：已连上时整行提亮就是「我在这个频道里」，行尾不再放记号。
+           还没走到 connected 的过渡态不点亮，只在行尾留一个黄点——「还没连上」不许
+           冒充「已连接」，与语音连接卡片的圆点同一套语言。 -->
+      <span v-if="joined && !connected" class="channel-connection-dot" />
+      <ChevronRight v-else-if="!joined" :size="16" />
     </button>
 
-    <TransitionGroup v-if="connected" name="motion-list" tag="div" class="voice-members">
+    <TransitionGroup v-if="joined" name="motion-list" tag="div" class="voice-members">
       <div v-for="participant in voice.participants" :key="participant.identity" class="voice-member">
         <button
           :class="['voice-member-main', { 'local-participant': participant.isLocal, active: selectedId === participant.userId }]"
@@ -128,10 +135,10 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
               :aria-label="microphoneStatusLabel(participant)!"
               :title="microphoneStatusLabel(participant)!"
             >
-              <MicOff :size="15" :class="{ 'muted-icon': !participant.microphoneMuted }" />
+              <MicOff :size="16" :class="{ 'muted-icon': !participant.microphoneMuted }" />
             </span>
             <span v-if="participant.deafened" class="voice-status-icon" role="img" aria-label="耳机已静音" title="耳机已静音">
-              <VolumeX :size="15" class="muted-icon" />
+              <VolumeX :size="16" class="muted-icon" />
             </span>
             <span
               v-if="participant.backgroundAudioAvailable"
@@ -140,7 +147,7 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
               :aria-label="backgroundAudioStatusLabel(participant)"
               :title="backgroundAudioStatusLabel(participant)"
             >
-              <Music2 :size="15" />
+              <Music2 :size="16" />
             </span>
           </span>
           <span

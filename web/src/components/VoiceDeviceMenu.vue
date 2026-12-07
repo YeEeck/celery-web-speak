@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
           :title="option.label"
           @click="selectDevice(option.deviceId)"
         >
-          <span class="voice-device-radio" aria-hidden="true"><Check v-if="option.deviceId === preferredId" :size="13" /></span>
+          <span class="voice-device-radio" aria-hidden="true"><Check v-if="option.deviceId === preferredId" :size="14" /></span>
           <span class="voice-device-name">{{ option.label }}</span>
           <small v-if="option.unavailable">不可用</small>
           <small v-else-if="option.current && option.deviceId !== preferredId">当前使用</small>

@@ -1,29 +1,29 @@
 .platform-user-item + .platform-user-item { margin-top: 4px; }
-.account-danger-zone { padding: 14px; border: 1px solid rgba(218,55,60,.55); border-radius: 4px; display: flex; align-items: center; justify-content: space-between; gap: 16px; background: rgba(218,55,60,.08); }
+.account-danger-zone { padding: 14px; border: 1px solid rgba(218,55,60,.55); border-radius: 6px; display: flex; align-items: center; justify-content: space-between; gap: 16px; background: rgba(218,55,60,.08); }
 .account-danger-zone > div { min-width: 0; }.account-danger-zone strong { font-size: 13px; }.account-danger-zone p { margin-top: 4px; font-size: 11px; line-height: 1.45; }
 .account-danger-zone button { flex: 0 0 auto; }
 .account-delete-backdrop { position: absolute; z-index: 4; inset: 0; padding: 18px; display: grid; place-items: center; background: rgba(0,0,0,.72); }
 .account-delete-dialog { width: min(460px, 100%); padding: 20px; border: 1px solid var(--border-strong); border-radius: 6px; display: grid; gap: 18px; background: var(--panel); box-shadow: 0 18px 48px rgba(0,0,0,.48); }
-.account-delete-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }.account-delete-dialog h3 { font-size: 17px; }.account-delete-dialog header p { margin-top: 7px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.account-delete-dialog > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }.account-delete-dialog h3 { font-size: 16px; }.account-delete-dialog header p { margin-top: 7px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .account-delete-dialog label code { color: var(--danger-fg); font-size: 12px; }
 .account-delete-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.account-delete-confirm { min-height: 38px; padding: 0 16px; border: 0; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--red); color: white; font-weight: 650; cursor: pointer; }
+.account-delete-confirm { min-height: 38px; padding: 0 16px; border: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--red); color: white; font-weight: 650; cursor: pointer; }
 .account-delete-confirm:hover:not(:disabled) { background: var(--red-hover); }.account-delete-confirm:disabled { cursor: not-allowed; opacity: .52; }
 .account-delete-confirm { transition: var(--t-colors); }
 .account-admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }.account-admin-grid .settings-section { border: 0; }
-.generated-code { min-height: 42px; padding: 5px 7px 5px 11px; border: 1px solid var(--line); border-radius: 4px; display: flex; align-items: center; gap: 8px; background: var(--input); }.generated-code code { flex: 1; overflow-wrap: anywhere; color: var(--code-fg); }
+.generated-code { min-height: 42px; padding: 5px 7px 5px 11px; border: 1px solid var(--line); border-radius: 6px; display: flex; align-items: center; gap: 8px; background: var(--input); }.generated-code code { flex: 1; overflow-wrap: anywhere; color: var(--accent-2); }
 .invite-list { display: grid; gap: 6px; max-height: 320px; padding-right: 3px; overflow-y: auto; overscroll-behavior-y: contain; }
-.invite-row { min-width: 0; padding: 9px 8px; border-radius: 4px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; background: var(--main); transition: var(--t-colors); }
-.invite-row:hover { background: var(--hover); }
+.invite-row { min-width: 0; padding: 9px 8px; border-radius: 6px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; background: var(--main); transition: var(--t-colors); }
+.invite-row:hover { background: var(--hover-solid); }
 .invite-row.inactive { opacity: .62; }
 .invite-row-heading { min-width: 0; display: flex; align-items: center; gap: 7px; }
-.invite-row-heading code, .legacy-invite { min-width: 0; overflow: hidden; color: var(--code-fg); text-overflow: ellipsis; white-space: nowrap; }
-.legacy-invite { color: var(--faint); font-size: 11px; }
-.invite-status { flex: 0 0 auto; padding: 2px 5px; border-radius: 3px; color: var(--muted); background: var(--elevated); font-size: 9px; font-weight: 750; }
+.invite-row-heading code, .legacy-invite { min-width: 0; overflow: hidden; color: var(--accent-2); text-overflow: ellipsis; white-space: nowrap; }
+.legacy-invite { color: var(--muted); font-size: 11px; }
+.invite-status { flex: 0 0 auto; padding: 2px 5px; border-radius: 6px; color: var(--muted); background: var(--elevated); font-size: 11px; font-weight: 750; }
 .invite-status.active { color: var(--invite-active-fg); background: var(--invite-active-bg); }
 .invite-status.exhausted { color: var(--invite-exhausted-fg); background: var(--invite-exhausted-bg); }
 .invite-status.expired, .invite-status.revoked { color: var(--invite-expired-fg); background: var(--invite-expired-bg); }
-.invite-row-details { min-width: 0; display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--faint); font-size: 10px; }
+.invite-row-details { min-width: 0; display: flex; flex-wrap: wrap; gap: 3px 10px; color: var(--muted); font-size: 11px; }
 .invite-actions { grid-row: 1 / span 2; grid-column: 2; display: flex; align-items: center; }
-.invite-empty { padding: 16px 8px; color: var(--faint); text-align: center; }
+.invite-empty { padding: 16px 8px; color: var(--muted); text-align: center; }
 .invite-load-more { width: 100%; }

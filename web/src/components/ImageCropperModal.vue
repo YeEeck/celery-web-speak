@@ -167,7 +167,7 @@ onBeforeUnmount(() => {
   max-width: calc(100vw - 32px);
   background: var(--main);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 6px;
   box-shadow: 0 24px 48px rgba(0, 0, 0, .35);
   padding: 16px;
   display: grid;
@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
 .cropper-zoom { display: grid; gap: 6px; }
 .cropper-zoom span { color: var(--muted); font-size: 12px; }
 .cropper-zoom input[type="range"] { width: 100%; }
-.cropper-hint { color: var(--faint); font-size: 11px; margin: 0; text-align: center; }
+.cropper-hint { color: var(--muted); font-size: 11px; margin: 0; text-align: center; }
 .avatar-cropper footer { display: flex; justify-content: flex-end; gap: 8px; }
 .avatar-cropper footer .primary-button,
 .avatar-cropper footer .secondary-button { min-height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; }

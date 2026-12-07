@@ -212,15 +212,15 @@ const accentSwatches: { value: 'indigo' | 'green' | 'rose' | 'amber'; label: str
     <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="profile-title">
       <header class="panel-header">
         <div><h2 id="profile-title">用户设置</h2><p>@{{ app.user!.username }}</p></div>
-        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="21" /></button>
+        <button class="icon-button" title="关闭" @click="$emit('close')"><X :size="20" /></button>
       </header>
       <nav class="profile-tabs">
-        <button :class="{ active: tab === 'account' }" @click="tab = 'account'"><UserRound :size="17" />账号</button>
-        <button :class="{ active: tab === 'call' }" @click="tab = 'call'"><Phone :size="17" />通话</button>
-        <button :class="{ active: tab === 'audio' }" @click="tab = 'audio'"><Mic :size="17" />音频</button>
-        <button :class="{ active: tab === 'sound' }" @click="tab = 'sound'"><BellRing :size="17" />音效</button>
-        <button :class="{ active: tab === 'theme' }" @click="tab = 'theme'"><Palette :size="17" />主题</button>
-        <button v-if="voice.overlayConfigSupported" :class="{ active: tab === 'overlay' }" @click="tab = 'overlay'"><Gamepad2 :size="17" />语音浮层</button>
+        <button :class="{ active: tab === 'account' }" @click="tab = 'account'"><UserRound :size="18" />账号</button>
+        <button :class="{ active: tab === 'call' }" @click="tab = 'call'"><Phone :size="18" />通话</button>
+        <button :class="{ active: tab === 'audio' }" @click="tab = 'audio'"><Mic :size="18" />音频</button>
+        <button :class="{ active: tab === 'sound' }" @click="tab = 'sound'"><BellRing :size="18" />音效</button>
+        <button :class="{ active: tab === 'theme' }" @click="tab = 'theme'"><Palette :size="18" />主题</button>
+        <button v-if="voice.overlayConfigSupported" :class="{ active: tab === 'overlay' }" @click="tab = 'overlay'"><Gamepad2 :size="18" />语音浮层</button>
       </nav>
       <div class="settings-scroll">
         <section v-if="tab === 'account'" class="settings-section motion-content-in">
@@ -241,7 +241,7 @@ const accentSwatches: { value: 'indigo' | 'green' | 'rose' | 'amber'; label: str
           <h3><UserRound :size="18" />个人资料</h3>
           <label><span>显示名称</span><input v-model.trim="displayName" maxlength="32" /></label>
           <div class="profile-save-row">
-            <button class="primary-button" :disabled="savingDisplayName || !displayName.trim()" @click="saveDisplayName"><Save :size="17" />{{ savingDisplayName ? '保存中' : '保存显示名称' }}</button>
+            <button class="primary-button" :disabled="savingDisplayName || !displayName.trim()" @click="saveDisplayName"><Save :size="18" />{{ savingDisplayName ? '保存中' : '保存显示名称' }}</button>
           </div>
           <label class="profile-bio-label">
             <span>个人简介</span>
@@ -249,7 +249,7 @@ const accentSwatches: { value: 'indigo' | 'green' | 'rose' | 'amber'; label: str
             <small class="profile-bio-count" :class="{ near: [...bio].length > 180 }">{{ [...bio].length }} / 200</small>
           </label>
           <div class="profile-save-row">
-            <button class="primary-button" :disabled="savingBio || [...bio].length > 200" @click="saveBio"><Save :size="17" />{{ savingBio ? '保存中' : '保存简介' }}</button>
+            <button class="primary-button" :disabled="savingBio || [...bio].length > 200" @click="saveBio"><Save :size="18" />{{ savingBio ? '保存中' : '保存简介' }}</button>
           </div>
           <h3><UserRound :size="18" />修改密码</h3>
           <div class="two-column">
@@ -257,7 +257,7 @@ const accentSwatches: { value: 'indigo' | 'green' | 'rose' | 'amber'; label: str
             <label><span>新密码</span><input v-model="newPassword" type="password" minlength="10" autocomplete="new-password" /></label>
           </div>
           <div class="profile-save-row">
-            <button class="primary-button" :disabled="savingPassword || !currentPassword || !newPassword" @click="savePassword"><Save :size="17" />{{ savingPassword ? '保存中' : '保存密码' }}</button>
+            <button class="primary-button" :disabled="savingPassword || !currentPassword || !newPassword" @click="savePassword"><Save :size="18" />{{ savingPassword ? '保存中' : '保存密码' }}</button>
             <span v-if="passwordError" class="form-error">{{ passwordError }}</span>
           </div>
           <h3>关于</h3>

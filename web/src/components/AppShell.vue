@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { EllipsisVertical, Gamepad2, Hash, LogOut, Plus, Radio, ServerCog, Settings, X } from '@lucide/vue'
+import { EllipsisVertical, Gamepad2, Hash, Plus, Radio, ServerCog, Settings2, X } from '@lucide/vue'
 import AccountMenu from './AccountMenu.vue'
 import ChannelActionMenu from './ChannelActionMenu.vue'
 import MessageActionMenu from './MessageActionMenu.vue'
@@ -20,6 +20,7 @@ import GuildIcon from './GuildIcon.vue'
 import UserControls from './UserControls.vue'
 import UserAvatar from './UserAvatar.vue'
 import VoiceChannel from './VoiceChannel.vue'
+import VoiceConnectionCard from './VoiceConnectionCard.vue'
 import VoiceParticipantActionMenu from './VoiceParticipantActionMenu.vue'
 import { getUserProfile, request } from '../api'
 import { useAppStore } from '../stores/app'
@@ -665,7 +666,7 @@ function closeChangelog() {
           <GuildIcon :name="guild.name" :guild="guild" />
           <span v-if="guild.unreadCount" class="guild-unread" />
         </button>
-        <button v-if="app.isPlatformAdmin" class="guild-button add-guild" type="button" title="创建服务器" @click="openPlatformGuilds(null, true)"><Plus :size="22" /></button>
+        <button v-if="app.isPlatformAdmin" class="guild-button add-guild" type="button" title="创建服务器" @click="openPlatformGuilds(null, true)"><Plus :size="20" /></button>
       </div>
       <div class="rail-account">
         <button
@@ -676,7 +677,7 @@ function closeChangelog() {
           aria-label="用户设置"
           aria-haspopup="dialog"
           @click="openProfile(settingsTrigger)"
-        ><Settings :size="19" /></button>
+        ><Settings2 :size="20" /></button>
         <button
           ref="accountTrigger"
           class="account-trigger"
@@ -694,8 +695,8 @@ function closeChangelog() {
       <header class="guild-title">
         <span><strong>{{ app.activeGuild?.name ?? '尚未加入服务器' }}</strong><small v-if="!app.activeGuild">请联系服务器管理员</small></span>
         <button v-if="app.activeGuild" ref="guildActionTrigger" class="icon-button guild-actions-trigger" type="button" title="服务器操作" aria-label="服务器操作" :aria-expanded="guildActionMenu?.trigger === guildActionTrigger" @click="openHeaderGuildActions"><EllipsisVertical :size="20" /></button>
-        <button v-if="app.isPlatformAdmin && !app.activeGuild" class="icon-button mobile-only" title="平台服务器管理" @click="openPlatformGuilds(); channelsOpen = false"><ServerCog :size="19" /></button>
-        <button class="icon-button mobile-only" title="关闭" @click="channelsOpen = false"><X :size="19" /></button>
+        <button v-if="app.isPlatformAdmin && !app.activeGuild" class="icon-button mobile-only" title="平台服务器管理" @click="openPlatformGuilds(); channelsOpen = false"><ServerCog :size="20" /></button>
+        <button class="icon-button mobile-only" title="关闭" @click="channelsOpen = false"><X :size="20" /></button>
       </header>
       <div class="channel-scroll">
         <p v-if="!app.activeGuild" class="guild-empty">尚未加入任何服务器，请联系服务器管理员将你加入服务器。</p>
@@ -713,7 +714,7 @@ function closeChangelog() {
         <button
           v-for="channel in app.textChannels"
           :key="channel.id"
-          :class="['channel-row', { active: app.activeTextChannelId === channel.id }]"
+          :class="['channel-row', { selected: app.activeTextChannelId === channel.id }]"
           @click="selectTextChannel(channel.id)"
           @contextmenu.prevent="openTextChannelContextMenu(channel, $event)"
           @keydown="openTextChannelKeyboardMenu(channel, $event)"
@@ -723,30 +724,16 @@ function closeChangelog() {
           <span v-if="app.channelReadStates[channel.id]?.unreadCount" class="channel-unread">{{ app.channelReadStates[channel.id].unreadCount }}</span>
         </button>
       </div>
-      <div v-if="voice.joined" class="voice-connection-panel">
-        <div class="voice-connection-summary">
-          <span class="connection-indicator" />
-          <span>
-            <strong>{{ voice.status === 'connecting' ? '正在连接' : voice.status === 'connected' ? '语音已连接' : '正在重连' }}</strong>
-            <small class="voice-connection-detail">
-              <span class="voice-connection-location">{{ voice.connectedGuildName }} / {{ voice.connectedChannelName }}</span>
-              <span class="voice-connection-bitrate">· {{ voice.connectedAudioBitrateKbps }} kbps</span>
-            </small>
-          </span>
-          <button
-            class="icon-button danger voice-disconnect-button"
-            type="button"
-            :title="voice.status === 'connecting' ? '取消语音连接' : '断开语音'"
-            :aria-label="voice.status === 'connecting' ? '取消语音连接' : '断开语音'"
-            @click="voice.leave({ intent: 'active' })"
-          ><LogOut :size="18" /></button>
-        </div>
-        <p v-if="voice.callChannelDeafened" class="voice-call-deafen-notice" role="status">
-          通话中 · 频道已静音
-          <small>挂断后恢复</small>
-        </p>
-        <p v-if="voice.transmissionModeError" class="voice-control-error" role="alert">{{ voice.transmissionModeError }}</p>
-      </div>
+      <VoiceConnectionCard
+        v-if="voice.joined"
+        :status="voice.status"
+        :guild-name="voice.connectedGuildName"
+        :channel-name="voice.connectedChannelName"
+        :audio-bitrate-kbps="voice.connectedAudioBitrateKbps"
+        :call-channel-deafened="voice.callChannelDeafened"
+        :transmission-mode-error="voice.transmissionModeError"
+        @leave="voice.leave({ intent: 'active' })"
+      />
       <div v-if="voice.overlaySupported" class="voice-overlay-row">
         <button
           class="icon-button"

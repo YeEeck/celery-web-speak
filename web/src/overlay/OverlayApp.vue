@@ -137,9 +137,11 @@ function avatarColor(name: string): string {
 html, body {
   margin: 0;
   background: transparent;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  /* 浮层是独立入口，不加载 tokens.css，同样的回退顺序在这里重复一遍：
+     拉丁显式族 → CJK 显式族 → 通用族。理由见 tokens.css 的 --font-sans。 */
+  font-family: -apple-system, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
   color: var(--overlay-text-primary);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.4;
   overflow: hidden;
 }
@@ -226,6 +228,9 @@ html, body {
   line-height: 26px;
   color: #fff;
 }
+
+/* 浮层不加载 base.css，<small> 在这里同样落到最小档 11px，不用 UA 的 0.8333em。 */
+.participant-name small { font-size: 11px; }
 
 .participant-name {
   flex: 0 1 auto;

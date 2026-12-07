@@ -9,7 +9,9 @@ const props = withDefaults(defineProps<{
   guild?: GuildSummary
 }>(), {
   size: undefined,
-  radius: '22%',
+  // 与 .guild-button / .platform-guild-mark / .guild-icon-trigger 的容器圆角同值。
+  // 22% 在 52px 上是 11.44px，spec 要淘汰；52px 容器按「按钮/卡片」档取 6px（lead 定案）。
+  radius: 6,
   guild: undefined,
 })
 

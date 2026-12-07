@@ -1,4 +1,4 @@
-import { expect, request as createRequestContext, test, type Page } from '@playwright/test'
+import { expect, request as createRequestContext, test, type Locator, type Page } from '@playwright/test'
 import { createGuildMember, deletePlatformUser, firstJoinedGuildID } from './api-helpers'
 
 const username = process.env.E2E_USERNAME ?? 'admin'
@@ -533,7 +533,7 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   expect(layout.modeWidth).toBeLessThan(100)
   expect(layout.modeHeight).toBe(44)
   expect(layout.modeBackgroundHeight).toBe(34)
-  expect(layout.modeBackgroundOpacity).toBe('0')
+  expect(layout.modeBackgroundOpacity).toBe('1')
   expect(layout.gap).toBeGreaterThanOrEqual(0)
   expect(layout.controlsRight).toBeGreaterThanOrEqual(7)
   expect(layout.modeUsesTextColor).toBe(true)
@@ -571,15 +571,15 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   await page.keyboard.press('Tab')
   await modeButton.focus()
   await expect(modeTooltip).toHaveCSS('visibility', 'visible')
-  await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('1')
+  await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(38, 40, 44)')
   if (!isMobile) {
     await modeButton.evaluate((element: HTMLButtonElement) => element.blur())
     await page.locator('.voice-connection-panel').hover()
     await expect(modeTooltip).toHaveCSS('visibility', 'hidden')
-    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('0')
+    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(34, 36, 41)')
     await modeButton.hover()
     await expect(modeTooltip).toHaveCSS('visibility', 'visible')
-    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('1')
+    await expect.poll(() => modeButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(38, 40, 44)')
   }
 
   if (isMobile) {
@@ -604,7 +604,7 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   expect(continuousLayout.modeWidth).toBeLessThan(100)
   expect(continuousLayout.controlsLeft).toBeCloseTo(layout.controlsLeft, 1)
   if (isMobile) {
-    await expect.poll(() => continuousButton.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('0')
+    await expect.poll(() => continuousButton.evaluate((element) => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(34, 36, 41)')
   }
   await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.voiceTransmissionMode'))).toBe('continuous')
 
@@ -618,6 +618,250 @@ test('语音工具栏按职责分栏并持久化 DTX 模式', async ({ page, isM
   await page.getByTitle('断开语音', { exact: true }).click()
   await expect(page.locator('.user-controls')).toHaveCount(1)
   await expect(page.locator('.voice-connection-panel')).toHaveCount(0)
+})
+
+// 底栏形状（票 05）：降噪的「开着」有自己的绿调淡底，与另外三个中性开关可区分；
+// 共用的 .icon-button.active 保持中性（成员栏开关是它的使用者之一）。只断言计算样式。
+test('降噪开关的开启态有自己的绿底', async ({ page, isMobile }) => {
+  const toolbar = page.locator('.user-controls')
+  await expect(toolbar).toHaveCount(1)
+
+  // 默认的 noiseSuppressionOption 就是 rnnoise（开启态），不需要点击。
+  const noiseButton = toolbar.locator('.icon-button.toggle-on')
+  await expect(noiseButton).toHaveCount(1)
+  await expect(noiseButton).toHaveAttribute('title', /^降噪开启/)
+  await expect(noiseButton).toHaveCSS('background-color', 'rgb(30, 58, 42)')
+  await expect(noiseButton).toHaveCSS('color', 'rgb(53, 192, 110)')
+  const noiseBackground = await noiseButton.evaluate((element) => getComputedStyle(element).backgroundColor)
+
+  // 共用类的底仍是 --active 的中性色（成员栏开关桌面默认开启）。
+  const memberToggle = page.locator('.member-toggle')
+  await expect(memberToggle).toHaveCount(1)
+  // 移动端成员栏默认收起：点开一次让它进入 active，再读共用类的底。
+  if (isMobile) await memberToggle.click()
+  // 移动端是点开后才进入 active，--t-colors 的过渡要轮询到终值再读。
+  await expect.poll(() => memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(38, 40, 44)')
+  const memberBackground = await memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(memberBackground).not.toBe(noiseBackground)
+
+  // 浅色主题下绿调淡底跟着换。
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+  await expect.poll(() => noiseButton.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(212, 240, 221)')
+  await expect(noiseButton).toHaveCSS('color', 'rgb(22, 122, 63)')
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+  await expect.poll(() => noiseButton.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(30, 58, 42)')
+})
+
+// 连接卡片（票 03）：形状（内缩 / 圆角 / 1px 边框）在三态里不变，变的只有颜色；
+// 已连接整块染绿、过渡态保持中性。断言的都是计算样式与几何，不碰 token 名字、不截图。
+test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ page, isMobile }) => {
+  const panel = page.locator('.voice-connection-panel')
+  // 一次采集卡片与它内部三处外部可观察值，供 expect.poll 反复读（面板有 --t-colors 过渡，
+  // 切主题 / 切状态后必须轮询到终值，不能读一次中间值）。
+  const readCard = () => panel.evaluate((element) => {
+    const style = getComputedStyle(element)
+    const sidebar = document.querySelector<HTMLElement>('.channel-sidebar')!
+    return {
+      background: style.backgroundColor,
+      border: style.borderTopColor,
+      radius: style.borderRadius,
+      margin: style.margin,
+      title: getComputedStyle(element.querySelector<HTMLElement>('.voice-connection-summary strong')!).color,
+      glow: getComputedStyle(element.querySelector<HTMLElement>('.connection-indicator')!).boxShadow,
+      dot: getComputedStyle(element.querySelector<HTMLElement>('.connection-indicator')!).backgroundColor,
+      width: element.getBoundingClientRect().width,
+      sidebarWidth: sidebar.clientWidth,
+    }
+  })
+
+  await expect(panel).toHaveCount(0)
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+  if (isMobile) await page.getByTitle('频道', { exact: true }).click()
+  await setSyntheticVoiceConnection(page, { status: 'connecting' })
+  await expect(panel).toBeVisible()
+
+  // 形状：左右各内缩 8px、上下 6px、10px 圆角；宽度 = 侧栏内容宽 - 16。
+  // 用 clientWidth 而不是矩形宽度：侧栏左缘那条 1px 发丝线是 border，已含在 border-box 里。
+  const shape = await readCard()
+  expect(shape.radius).toBe('10px')
+  expect(shape.margin).toBe('6px 8px')
+  expect(shape.width).toBeCloseTo(shape.sidebarWidth - 16, 1)
+
+  // 暗色 · 过渡态：凹陷底 + 常规边框 + 正文色标题，圆点为黄且没有光晕
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(19, 21, 25)')
+  await expect.poll(async () => (await readCard()).border).toBe('rgb(46, 48, 55)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(242, 243, 245)')
+  await expect.poll(async () => (await readCard()).dot).toBe('rgb(240, 178, 50)')
+  expect((await readCard()).glow).toBe('none')
+  const darkPendingBackground = (await readCard()).background
+
+  // 暗色 · 重连态：与连接中同一副中性面孔，圆点仍是黄
+  await setSyntheticVoiceConnection(page, { status: 'reconnecting' })
+  await expect(panel.getByText('正在重连', { exact: true })).toBeVisible()
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(19, 21, 25)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(242, 243, 245)')
+  await expect.poll(async () => (await readCard()).dot).toBe('rgb(240, 178, 50)')
+  expect((await readCard()).glow).toBe('none')
+
+  // 暗色 · 已连接：底、边、标题一起换，圆点加光晕
+  await setSyntheticVoiceConnection(page)
+  await expect(panel.getByText('语音已连接', { exact: true })).toBeVisible()
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(24, 38, 35)')
+  await expect.poll(async () => (await readCard()).border).toBe('rgb(26, 48, 40)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(61, 219, 132)')
+  await expect.poll(async () => (await readCard()).dot).toBe('rgb(53, 192, 110)')
+  const darkConnected = await readCard()
+  expect(darkConnected.background).not.toBe(darkPendingBackground)
+  expect(darkConnected.glow).not.toBe('none')
+  expect(darkConnected.glow).toContain('3px')
+  // 形状与过渡态完全一致：状态切换不许有任何跳位
+  expect(darkConnected.radius).toBe(shape.radius)
+  expect(darkConnected.margin).toBe(shape.margin)
+  expect(darkConnected.width).toBeCloseTo(shape.width, 1)
+
+  // 浅色 · 已连接：深绿前景压在自己的淡绿底上
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(230, 244, 234)')
+  await expect.poll(async () => (await readCard()).border).toBe('rgb(183, 223, 196)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(13, 102, 49)')
+  const lightConnectedBackground = (await readCard()).background
+
+  // 浅色 · 过渡态：同一张卡退回中性，仍然只有圆点变色
+  await setSyntheticVoiceConnection(page, { status: 'connecting' })
+  await expect.poll(async () => (await readCard()).background).toBe('rgb(244, 245, 247)')
+  await expect.poll(async () => (await readCard()).title).toBe('rgb(27, 29, 34)')
+  expect((await readCard()).glow).toBe('none')
+  expect(lightConnectedBackground).not.toBe((await readCard()).background)
+  expect((await readCard()).radius).toBe(shape.radius)
+  expect((await readCard()).margin).toBe(shape.margin)
+  expect((await readCard()).width).toBeCloseTo(shape.width, 1)
+
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+})
+
+// 连接态（ADR-0049）：语音频道没有「导航选中」这层语义——点它就是进去，所以整行点亮
+// 说的就是「我在这个频道里」，形状与文字频道的选中行一致（常驻底色 + 3px 品牌竖条）。
+// 过渡态不点亮，只在行尾留一个黄点；真的连上之后连这个点也撤掉。
+test('已连接的语音频道整行点亮，过渡态只留黄点', async ({ page, isMobile }) => {
+  if (isMobile) await page.getByTitle('频道', { exact: true }).click()
+  const voiceRow = page.locator('.voice-channel-block > .channel-row').first()
+  await expect(voiceRow).toBeVisible()
+  const channelId = await page.evaluate(() => {
+    type AppStoreTestState = { voiceChannels: Array<{ id: number }> }
+    type PiniaTestState = { _s: Map<string, AppStoreTestState> }
+    type VueAppTestState = { config: { globalProperties: { $pinia?: PiniaTestState } } }
+    const root = document.querySelector('#app') as (Element & { __vue_app__?: VueAppTestState }) | null
+    return root?.__vue_app__?.config.globalProperties.$pinia?._s.get('app')?.voiceChannels?.[0]?.id ?? null
+  })
+  if (channelId === null) throw new Error('没有可加入的语音频道')
+  const rowBackground = () => voiceRow.evaluate((element) => getComputedStyle(element).backgroundColor)
+  const dot = voiceRow.locator('.channel-connection-dot')
+
+  // 没加入：行是透明的，行尾没有点
+  expect(await rowBackground()).toBe('rgba(0, 0, 0, 0)')
+  await expect(dot).toHaveCount(0)
+
+  // 过渡态（重连）：不点亮，只有一个黄点
+  await setSyntheticVoiceConnection(page, { status: 'reconnecting', channelId })
+  await expect(dot).toHaveCount(1)
+  await expect(dot).toHaveCSS('background-color', 'rgb(240, 178, 50)')
+  expect(await rowBackground()).toBe('rgba(0, 0, 0, 0)')
+
+  // 已连接：整行点亮，且与文字频道的选中行同一副底色；行尾的点撤掉
+  const selectedRow = page.locator('.channel-scroll > .channel-row.selected').first()
+  await expect(selectedRow).toHaveCount(1)
+  await setSyntheticVoiceConnection(page, { status: 'connected', channelId })
+  await expect.poll(rowBackground).toBe('rgb(38, 40, 44)')
+  expect(await rowBackground()).toBe(await selectedRow.evaluate((element) => getComputedStyle(element).backgroundColor))
+  await expect(dot).toHaveCount(0)
+  // 竖条仍是一小段记号，不是整条左边框
+  const barHeight = await voiceRow.evaluate((element) => Number.parseFloat(getComputedStyle(element, '::before').height))
+  expect(barHeight).toBeGreaterThanOrEqual(18)
+  expect(barHeight).toBeLessThanOrEqual(22)
+})
+
+// 导航行（票 04）：频道行加厚到 48px 并改取 10px 圆角，选中竖条按新行高重算。
+// 只断言外部可观察值：计算样式、几何与字号，不碰 token 名字、不截图。
+test('频道行是导航行：48px 高、10px 圆角、竖条仍是记号', async ({ page, isMobile }) => {
+  if (isMobile) {
+    await page.getByTitle('频道', { exact: true }).click()
+    await expect(page.locator('.channel-sidebar.mobile-drawer-open')).toBeVisible()
+  }
+
+  const readRow = (row: Locator) => row.evaluate((element) => {
+    const style = getComputedStyle(element)
+    const label = element.querySelector<HTMLElement>('.channel-label')!
+    return {
+      height: element.getBoundingClientRect().height,
+      minHeight: style.minHeight,
+      padding: style.padding,
+      radius: style.borderRadius,
+      strongFontSize: getComputedStyle(label.querySelector('strong')!).fontSize,
+      smallFontSize: getComputedStyle(label.querySelector('small')!).fontSize,
+      noHorizontalOverflow: element.scrollWidth <= element.clientWidth,
+    }
+  })
+
+  const textRows = page.locator('.channel-scroll > .channel-row')
+  const voiceRows = page.locator('.voice-channel-block > .channel-row')
+  const selectedRow = page.locator('.channel-scroll > .channel-row.selected')
+  await expect(selectedRow).toHaveCount(1)
+
+  const textRow = await readRow(textRows.first())
+  expect(textRow.minHeight).toBe('48px')
+  expect(textRow.radius).toBe('10px')
+  expect(textRow.padding).toBe('8px 14px')
+  expect(textRow.height).toBe(48)
+  // 字号是这一轮的硬不变量：加厚的是行，不是字。
+  expect(textRow.strongFontSize).toBe('14px')
+  expect(textRow.smallFontSize).toBe('11px')
+  expect(textRow.noHorizontalOverflow).toBe(true)
+
+  // 选中 / 未选中 / 语音行三条高度必须完全一致，点选与换行不产生跳动。
+  const unselectedRow = await readRow(page.locator('.channel-scroll > .channel-row:not(.selected)').first())
+  const selected = await readRow(selectedRow)
+  const voiceRow = await readRow(voiceRows.first())
+  expect(selected.height).toBe(textRow.height)
+  expect(unselectedRow.height).toBe(textRow.height)
+  expect(voiceRow.height).toBe(textRow.height)
+  expect(voiceRow.noHorizontalOverflow).toBe(true)
+
+  // 竖条高度实测：Chromium 对只给 top/bottom、没有 height 的绝对定位伪元素，
+  // getComputedStyle(row, '::before').height 返回的是已用值（加厚前的基线在 42px 行上
+  // 返回 20px，而不是 auto），所以直接读 height，不必用「行高 − top − bottom」手算。
+  // 断言它仍是行中段 18–22px 的一小段记号，而不是随行高长到 26px 的左边框。
+  const bar = await selectedRow.evaluate((row) => {
+    const style = getComputedStyle(row, '::before')
+    return { height: style.height, top: style.top, bottom: style.bottom }
+  })
+  expect(bar.top).toBe('14px')
+  expect(bar.bottom).toBe('14px')
+  const barHeight = Number.parseFloat(bar.height)
+  expect(barHeight).toBeGreaterThanOrEqual(18)
+  expect(barHeight).toBeLessThanOrEqual(22)
+})
+
+// 参与者名的两件事（ADR-0051 与设计稿对齐）：
+// ① font-synthesis 决定「字体本身没有那一档时，浏览器要不要自己加粗」。写成 none 之后，
+//    只有 regular 一档的 CJK 面上，每个 <strong> 与 font-weight ≥ 600 都会静默退回 regular——
+//    频道名、参与者名一起变平，与设计稿差一整档字重，而截图里看不出来「哪条规则错了」。
+// ② 名字是这一行的主体，走正文色；弱化色是给副行与「你」这类限定语、以及随行图标的。
+test('参与者名走正文色并与频道名同档加粗：合成粗体开着', async ({ page, isMobile }) => {
+  if (isMobile) {
+    await page.getByTitle('频道', { exact: true }).click()
+    await expect(page.locator('.channel-sidebar.mobile-drawer-open')).toBeVisible()
+  }
+  await setSyntheticVoiceRoomParticipants(page)
+
+  const channelName = page.locator('.voice-channel-block .channel-label strong').first()
+  const participantName = page.locator('.voice-members-preview .voice-member-name').first()
+  await expect(participantName).toHaveText('语音参与者甲')
+
+  await expect(page.locator('html')).toHaveCSS('font-synthesis', 'weight')
+  await expect(channelName).toHaveCSS('font-weight', '700')
+  await expect(participantName).toHaveCSS('font-weight', '600')
+  // 正文色，不是弱化色：名字与频道名同级，只差字号。
+  await expect(participantName).toHaveCSS('color', 'rgb(242, 243, 245)')
 })
 
 test('离线语音快捷控制可调音量、选择设备并直达设置', async ({ page, isMobile }) => {
@@ -1796,6 +2040,15 @@ test('头像菜单集中账户操作且退出登录使用明确确认', async ({
   await expect(page.getByRole('heading', { name: '欢迎回来' })).toBeVisible()
 })
 
+// 业务连接状态（ADR-0050）：正常态常显为绿——它不是「一切正常」的装饰，而是 rail 顶部
+// 唯一「这条链路还通着」的记号；藏起来会在 logo 下面空出一格。
+test('业务连接状态在正常态常显', async ({ page }) => {
+  const status = page.locator('.rail-status.online')
+  await expect(status).toBeVisible()
+  await expect(status).toHaveAttribute('title', '业务连接状态')
+  await expect(status).toHaveCSS('color', 'rgb(53, 192, 110)')
+})
+
 test('服务器栏提供用户设置快捷入口并恢复触发焦点', async ({ page, isMobile }) => {
   const settingsTrigger = page.getByRole('button', { name: '用户设置', exact: true })
   const settings = page.getByRole('dialog', { name: '用户设置' })
@@ -2146,6 +2399,7 @@ async function setSyntheticVoiceConnection(page: Page, options: {
   guildName?: string
   channelName?: string
   audioBitrateKbps?: number
+  channelId?: number
 } = {}) {
   await page.evaluate((summary) => {
     type VoiceStoreTestState = {
@@ -2163,11 +2417,38 @@ async function setSyntheticVoiceConnection(page: Page, options: {
     voice.status = summary.status ?? 'connected'
     voice.connectedGuildName = summary.guildName ?? '测试服务器'
     voice.connectedChannelName = summary.channelName ?? '测试语音频道'
+    if (summary.channelId !== undefined) voice.connectedChannelId = summary.channelId
     if (summary.audioBitrateKbps !== undefined) {
       voice.connectedChannelId = 99_999
       voice.updateConnectedChannelSettings({ id: 99_999, audioBitrateKbps: summary.audioBitrateKbps })
     }
   }, options)
+}
+
+// 未加入语音时，侧栏显示的是服务器广播的在线参与者预览行（.voice-members-preview）。
+// 直接往 app store 写一条房间，比拦截 bootstrap 再刷新页面便宜，且与真实数据同形。
+async function setSyntheticVoiceRoomParticipants(page: Page, names: string[] = ['语音参与者甲']) {
+  await page.evaluate((participantNames) => {
+    type AppStoreTestState = {
+      voiceChannels: Array<{ id: number }>
+      voiceRooms: Array<{ channelId: number; participants: Array<{ userId: number; identity: string; name: string; joinedAt: number }> }>
+    }
+    type PiniaTestState = { _s: Map<string, AppStoreTestState> }
+    type VueAppTestState = { config: { globalProperties: { $pinia?: PiniaTestState } } }
+    const root = document.querySelector('#app') as (Element & { __vue_app__?: VueAppTestState }) | null
+    const app = root?.__vue_app__?.config.globalProperties.$pinia?._s.get('app')
+    const channelId = app?.voiceChannels?.[0]?.id
+    if (!app || channelId === undefined) throw new Error('没有可加入的语音频道')
+    app.voiceRooms = [{
+      channelId,
+      participants: participantNames.map((name, index) => ({
+        userId: 900_000 + index,
+        identity: `preview-${index}`,
+        name,
+        joinedAt: Date.now(),
+      })),
+    }]
+  }, names)
 }
 
 async function setSyntheticDeviceChange(page: Page, kind: 'input' | 'output' | null, deviceId: string) {

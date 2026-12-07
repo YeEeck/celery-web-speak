@@ -1,17 +1,20 @@
 .call-overlay-backdrop { z-index: 90; }
-.call-overlay-panel { width: min(360px, calc(100vw - 32px)); padding: 30px 24px 26px; border: 1px solid var(--border-strong); border-radius: 8px; display: grid; justify-items: center; gap: 14px; background: var(--panel); box-shadow: 0 18px 55px rgba(0,0,0,.46); }
+.call-overlay-panel { width: min(360px, calc(100vw - 32px)); padding: 30px 24px 26px; border: 1px solid var(--border-strong); border-radius: 10px; display: grid; justify-items: center; gap: 14px; background: var(--panel); box-shadow: 0 18px 55px rgba(0,0,0,.46); }
 .call-overlay-name { color: var(--text); font-size: 20px; font-weight: 750; overflow-wrap: anywhere; text-align: center; }
 .call-overlay-status { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .call-overlay-status.reconnecting { color: var(--yellow); }
 .call-overlay-actions { display: flex; gap: 16px; }
 
-.call-action { width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: white; background: var(--hover); cursor: pointer; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
+.call-action { width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; color: white; background: var(--active); cursor: pointer; transition: var(--t-colors), transform var(--dur-fast) var(--ease); }
 .call-action:hover { transform: scale(1.06); }
-.call-action.accept { background: var(--green); }
-.call-action.accept:hover { background: color-mix(in srgb, var(--green) 86%, white); }
+/* 绿底上的前景色随主题反向：暗色 --success 亮，要深墨；浅色 --success 暗，要白。
+   写死一边会在另一边掉到 4.5 以下（暗色白 2.36、浅色深墨 3.29），由 --on-success 承担。 */
+.call-action.accept { background: var(--success); color: var(--on-success); }
+.call-action.accept:hover { background: color-mix(in srgb, var(--success) 86%, white); }
 .call-action.reject, .call-action.hangup { background: var(--red); }
 .call-action.reject:hover, .call-action.hangup:hover { background: var(--red-hover); }
-.call-action.muted { background: var(--yellow); color: #1a1a1a; }
+/* 理由同 .call-action.accept：黄底上的前景色随主题反向，由 --on-warning 承担。 */
+.call-action.muted { background: var(--yellow); color: var(--on-warning); }
 .call-action.muted:hover { background: color-mix(in srgb, var(--yellow) 86%, white); }
 .call-overlay-block-temporary { margin-top: -2px; padding: 6px 12px; border: 0; border-radius: 6px; color: var(--muted); font-size: 13px; background: transparent; cursor: pointer; }
 .call-overlay-block-temporary:hover { color: var(--text); background: var(--hover); }
