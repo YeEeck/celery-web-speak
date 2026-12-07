@@ -66,22 +66,24 @@
 .channel-scroll { flex: 1; overflow-y: auto; padding: 12px 8px; }
 .guild-empty { padding: 24px 12px; color: var(--muted); line-height: 1.6; }
 .category-heading { height: 28px; display: flex; align-items: center; padding: 0 2px 0 8px; color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; }
-.channel-row { position: relative; width: 100%; min-height: 42px; padding: 5px 9px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.channel-row { position: relative; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 8px; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
 .voice-channel-block + .voice-channel-block, .channel-scroll > .channel-row + .channel-row { margin-top: 4px; }
 .channel-row:hover { color: var(--text); background: var(--hover); }
 /* 选中态（ADR-0046）：导航「我在这儿」= 行左缘 3px 品牌竖条 + 常驻底色。
    竖条用绝对定位的伪元素，而不是 border-left 或 inset box-shadow：
    - border-left 会吃进盒宽，选中/未选中行宽不同 → 点选频道时文字左右跳；
-   - inset box-shadow 不占位，但整条高 42px 且跟随行的 6px 圆角，两端被切圆，
+   - inset box-shadow 不占位，但整条高 48px 且跟随行的 10px 圆角，两端被切圆，
      读起来是「行的一条左边框」，与「边框」那套语义撞车。
-   伪元素不占位、不挤文字，两端按自己的 6px 圆角收口、高度收到 20px，
+   伪元素不占位、不挤文字，两端按自己的 6px 圆角收口、高度收到 20px（48 − 14 − 14），
    读作「行首的一个记号」而不是「行的一条边」。
    注意：3px 宽的竖条上声明 6px，CSS 会按边长把圆角钳制成 1.5px（= 3px 宽的一半），
    渲染出来是一根几乎平头的短线——这正是想要的「记号」而不是「药丸」。
    这条钳制见 docs/visual-scale.md 的圆角节。不要把 6px 当成笔误改回 2px：
-   声明 2px 同样会被钳到 1.5px，结果一样，改它只会让这里与「圆角三档 6/10/999」对不上。 */
+   声明 2px 同样会被钳到 1.5px，结果一样，改它只会让这里与「圆角三档 6/10/999」对不上。
+   行高一动（min-height 与 padding 一起），竖条的上/下内缩必须跟着重算：
+   48px 行留 14px 内缩 → 竖条 20px；回到 42px 行时内缩是 11px。 */
 .channel-row.selected { color: var(--text); background: var(--active); }
-.channel-row.selected::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 6px; background: var(--brand); }
+.channel-row.selected::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 6px; background: var(--brand); }
 /* 连接态（ADR-0046）：语音「我连着这儿」= 行尾的点，**不改行的底色**——
    连接是常驻状态，整行提亮会让侧栏长期有一行比别的亮，视线被持续占用。
    行尾的占位本来是 ChevronRight（连接后它就不再显示），点落在这里。

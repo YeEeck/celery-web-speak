@@ -1,4 +1,4 @@
-import { expect, request as createRequestContext, test, type Page } from '@playwright/test'
+import { expect, request as createRequestContext, test, type Locator, type Page } from '@playwright/test'
 import { createGuildMember, deletePlatformUser, firstJoinedGuildID } from './api-helpers'
 
 const username = process.env.E2E_USERNAME ?? 'admin'
@@ -694,6 +694,67 @@ test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ pa
   expect((await readCard()).width).toBeCloseTo(shape.width, 1)
 
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+})
+
+// 导航行（票 04）：频道行加厚到 48px 并改取 10px 圆角，选中竖条按新行高重算。
+// 只断言外部可观察值：计算样式、几何与字号，不碰 token 名字、不截图。
+test('频道行是导航行：48px 高、10px 圆角、竖条仍是记号', async ({ page, isMobile }) => {
+  if (isMobile) {
+    await page.getByTitle('频道', { exact: true }).click()
+    await expect(page.locator('.channel-sidebar.mobile-drawer-open')).toBeVisible()
+  }
+
+  const readRow = (row: Locator) => row.evaluate((element) => {
+    const style = getComputedStyle(element)
+    const label = element.querySelector<HTMLElement>('.channel-label')!
+    return {
+      height: element.getBoundingClientRect().height,
+      minHeight: style.minHeight,
+      padding: style.padding,
+      radius: style.borderRadius,
+      strongFontSize: getComputedStyle(label.querySelector('strong')!).fontSize,
+      smallFontSize: getComputedStyle(label.querySelector('small')!).fontSize,
+      noHorizontalOverflow: element.scrollWidth <= element.clientWidth,
+    }
+  })
+
+  const textRows = page.locator('.channel-scroll > .channel-row')
+  const voiceRows = page.locator('.voice-channel-block > .channel-row')
+  const selectedRow = page.locator('.channel-scroll > .channel-row.selected')
+  await expect(selectedRow).toHaveCount(1)
+
+  const textRow = await readRow(textRows.first())
+  expect(textRow.minHeight).toBe('48px')
+  expect(textRow.radius).toBe('10px')
+  expect(textRow.padding).toBe('8px 14px')
+  expect(textRow.height).toBe(48)
+  // 字号是这一轮的硬不变量：加厚的是行，不是字。
+  expect(textRow.strongFontSize).toBe('14px')
+  expect(textRow.smallFontSize).toBe('11px')
+  expect(textRow.noHorizontalOverflow).toBe(true)
+
+  // 选中 / 未选中 / 语音行三条高度必须完全一致，点选与换行不产生跳动。
+  const unselectedRow = await readRow(page.locator('.channel-scroll > .channel-row:not(.selected)').first())
+  const selected = await readRow(selectedRow)
+  const voiceRow = await readRow(voiceRows.first())
+  expect(selected.height).toBe(textRow.height)
+  expect(unselectedRow.height).toBe(textRow.height)
+  expect(voiceRow.height).toBe(textRow.height)
+  expect(voiceRow.noHorizontalOverflow).toBe(true)
+
+  // 竖条高度实测：Chromium 对只给 top/bottom、没有 height 的绝对定位伪元素，
+  // getComputedStyle(row, '::before').height 返回的是已用值（加厚前的基线在 42px 行上
+  // 返回 20px，而不是 auto），所以直接读 height，不必用「行高 − top − bottom」手算。
+  // 断言它仍是行中段 18–22px 的一小段记号，而不是随行高长到 26px 的左边框。
+  const bar = await selectedRow.evaluate((row) => {
+    const style = getComputedStyle(row, '::before')
+    return { height: style.height, top: style.top, bottom: style.bottom }
+  })
+  expect(bar.top).toBe('14px')
+  expect(bar.bottom).toBe('14px')
+  const barHeight = Number.parseFloat(bar.height)
+  expect(barHeight).toBeGreaterThanOrEqual(18)
+  expect(barHeight).toBeLessThanOrEqual(22)
 })
 
 test('离线语音快捷控制可调音量、选择设备并直达设置', async ({ page, isMobile }) => {
