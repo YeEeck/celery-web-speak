@@ -4312,6 +4312,94 @@ test.describe('资料卡切换动效（票 14）', () => {
       if (userIdA !== 0) await deletePlatformUser(request, userIdA, cardA.username)
     }
   })
+
+  // 同一用户、换一个触发点重新打开（票 16）：成员栏点自己的行打开卡片，再点聊天记录里
+  // 自己的头像。pointerdown 先把旧卡送进 120ms 退场，4ms 后的 click 打开同一张卡：
+  //   · profileCard.value 已在 update() 里同步清成 null，但旧卡的 DOM 还在 → cardMounted；
+  //   · lastClosedProfileCard 记的是同一个人 → 旧实现在这里不给 data-motion-skip-snap；
+  //   · 吸附时钟按 profile-card:<userId> 分账，同一人共用一条 → 新卡的 transform
+  //     transitionrun 被判成「200ms 内二次切换」，Animation.finish() 把它一帧推到终点。
+  // 实测（修复前）：opacity 跑满 150ms，transform 声明 405ms 却只有 16ms —— 只剩淡入。
+  test('同一用户换触发点重开：新卡的弹出弹簧完整播放，不被自己的旧进场时钟吸附', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('android'), '成员列表入口只在桌面布局上')
+    await page.addInitScript(() => {
+      const state = window as SharedTransitionWindow
+      state.__sharedCalls = []
+      const original = Document.prototype.startViewTransition
+      if (typeof original !== 'function') return
+      Document.prototype.startViewTransition = function (this: Document, ...args: unknown[]) {
+        state.__sharedCalls!.push({ namedAtCall: [] })
+        return original.apply(this, args as [() => Promise<void>])
+      }
+    })
+    await loginMotionShell(page)
+
+    // 两条自己发的消息：它们的作者头像就是「同一个人的另一枚触发器」。
+    // 这里不依赖实时推送（dev 代理下的 WS 会反复重连），发完重新加载，消息从 HTTP 拉回来。
+    const marker = `换触发点${Date.now().toString(36)}`
+    const composer = page.getByPlaceholder(/^发送消息到 #/)
+    for (const suffix of ['甲', '乙']) {
+      await composer.fill(`${marker}${suffix}`)
+      await page.getByTitle('发送消息').click()
+      // 发送完成后输入框会清空；等它清空说明 POST 已经回来，再去重载。
+      await expect(composer).toHaveValue('', { timeout: 5_000 })
+    }
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '文字聊天', exact: true })).toBeVisible()
+    const changelogAfterReload = page.getByRole('dialog', { name: '更新日志' })
+    if (await changelogAfterReload.isVisible()) await changelogAfterReload.getByTitle('关闭').click()
+    // 记录器要装在重载之后：换文档会把监听器一起带走。
+    await startTransitionRecorder(page, '.profile-card')
+    await expect(page.locator('.message-row').filter({ hasText: `${marker}乙` })).toHaveCount(1)
+    await expect(page.locator('.message-row').filter({ hasText: `${marker}甲` })).toHaveCount(1)
+    const ownName = ((await page.locator('.message-row').last().locator('.message-author-name').textContent()) ?? '').trim()
+    expect(ownName, '应能读到自己的显示名，用来在成员栏里找到自己那一行').not.toBe('')
+
+    // ① 第一个触发点：成员栏里自己那一行。
+    const memberRow = page.locator('.member-row', { hasText: ownName }).first()
+    await memberRow.scrollIntoViewIfNeeded()
+    // 滚动本身会触发卡片的「视口变化即关闭」，必须与真正的打开分开。
+    await page.waitForTimeout(300)
+    await memberRow.click()
+    await expect(page.locator('.profile-card')).toBeVisible()
+    // 等 405ms 弹簧跑完并离开 200ms 吸附窗口：下面的失败只可能来自第二次进场本身。
+    await page.waitForTimeout(900)
+
+    await resetTransitionRecorder(page)
+    await page.evaluate(() => { (window as SharedTransitionWindow).__sharedCalls = [] })
+    await startCardSwitchWatcher(page)
+
+    // ② 第二个触发点：聊天记录里自己的头像。
+    const messageAvatar = page.locator('.message-author-avatar').last()
+    await expect(messageAvatar).toBeInViewport()
+    await messageAvatar.click()
+    await page.waitForTimeout(800)
+
+    const frames = await stopCardSwitchWatcher(page)
+    const traces = await collectTraces(page)
+    const entering = traces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
+    expect(entering, '换触发点重开应采到新卡的位移进场: ' + JSON.stringify(traces)).toBeDefined()
+    const springMs = await readDurationTokenMs(page, '--motion-dur-spring-snappy')
+    expect(entering!.declaredMs, '新卡进场仍声明 snappy 弹簧时长').toBeCloseTo(springMs, 0)
+    // 吸附的指纹是「声明完整时长、一两帧就结束」。这条与下面那条口径互补：
+    // 一条看过渡寿命，一条看逐帧的缩放过冲。
+    expect(
+      entering!.lifetimeMs,
+      `换触发点重开时弹簧应完整播放，不被上一张卡的进场时钟吸附（实际 ${entering!.lifetimeMs}ms / 声明 ${entering!.declaredMs}ms）`,
+    ).toBeGreaterThan(entering!.declaredMs * 0.6)
+
+    // 旧卡是切换前就在文档里的那张（编号 0），新卡后挂（编号 1）。
+    const newSamples = frames.flatMap((frame) => frame.cards.filter((card) => card.id === 1))
+    expect(newSamples.length, '应采到新卡的进场帧').toBeGreaterThan(1)
+    expect(Math.min(...newSamples.map((card) => card.scale)), '新卡弹簧应从 96% 缩放开始').toBeLessThan(0.995)
+    expect(Math.max(...newSamples.map((card) => card.scale)), '新卡弹簧应出现过冲，证明不是淡入到终态').toBeGreaterThan(1.0005)
+
+    // 换的只是触发点，不是「同一个元素在移动」：这条仍走普通锚点浮层。
+    // 旧卡此刻还在一帧帧收回，任何快照转场都会把它冻进旧图。
+    const calls = await page.evaluate(() => (window as SharedTransitionWindow).__sharedCalls ?? [])
+    expect(calls, '换触发点重开仍不该起视图转场（旧卡还在退场）').toHaveLength(0)
+    await expect(page.locator('.profile-card'), '旧卡退场后只剩一张').toHaveCount(1)
+  })
 })
 
 type SharedTransitionWindow = Window & {
