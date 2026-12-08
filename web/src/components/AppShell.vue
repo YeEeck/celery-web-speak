@@ -562,7 +562,7 @@ async function fetchProfileCard(userId: number, version: number) {
   }
 }
 
-function closeProfileCard(restoreFocus = false) {
+function closeProfileCard(restoreFocus = false, blocksFollowingClick = false) {
   // 没有开着的卡片就没有共享元素可讲，也不该为此起一次视图转场。
   // 这个函数被多个 watch 调用（切服务器、缩窄视口、离开抽屉……），用与不用都一样。
   if (profileCard.value === null) return
@@ -572,7 +572,16 @@ function closeProfileCard(restoreFocus = false) {
   // 离场中的卡片副本不是有效的新侧（它此刻正走退场，拍下来是一片空白）。
   const cardElement = profileCardElement(document)
   const avatar = sharedAvatarOf(trigger)
-  const start = sharedTransitionStart(document, window.matchMedia.bind(window))
+  // 关闭是被**另一个控件**上的 pointerdown 触发的（点头像开菜单、点设置、点频道行）
+  // → 不启用共享元素转场，直接走普通过渡。
+  // 原因不是审美：指针序列还没走完（click 尚未派发），此刻同步调用
+  // document.startViewTransition() 会让浏览器把那次 click 整个吞掉。实测症状是
+  // 「卡片开着时点头像/设置/频道 → 卡片关了，但那个控件毫无反应」——点一下等于点空。
+  // 在干净页面上单独复现过：pointerdown 里起视图转场，同一个按钮的 click 永不触发。
+  // 点空白处关闭（blocksFollowingClick 为 false）没有这个问题，收回头像的动效照做。
+  const start = blocksFollowingClick
+    ? null
+    : sharedTransitionStart(document, window.matchMedia.bind(window))
   const resetCard = () => {
     closeAction?.()
     if (profileCard.value) profileCard.value.onClose = null

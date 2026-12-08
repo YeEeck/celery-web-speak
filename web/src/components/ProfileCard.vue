@@ -26,7 +26,19 @@ const props = defineProps<{
   trigger: HTMLElement | null
   isSelf: boolean
 }>()
-const emit = defineEmits<{ close: [restoreFocus?: boolean] }>()
+// 第二个参数「这次关闭是不是由另一个可交互控件上的 pointerdown 触发的」。
+// 它不只是信息：在 pointerdown 里同步调 document.startViewTransition() 会让浏览器
+// 吞掉紧随其后的 click（实测：pointerdown 里起视图转场，同一个按钮的 click 永不触发，
+// 干净页面上也复现）。卡片是 document 上的指针监听（capture）关掉自己的，而用户此刻点的
+// 往往是另一个控件——账户头像、用户设置、频道行。那条路径必须让 click 照常落地，
+// 调用方据此跳过共享元素转场（点空白处关闭不受影响，收回头像的动效仍然照做）。
+const emit = defineEmits<{ close: [restoreFocus?: boolean, blocksFollowingClick?: boolean] }>()
+
+/** 指针落点是不是「点了要生效」的控件。空白处关闭不需要让路，控件上关闭必须让路。 */
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return target.closest('button, a[href], input, select, textarea, summary, [role="menuitem"], [role="button"], [role="tab"], [role="switch"], [role="checkbox"]') !== null
+}
 
 const panel = ref<HTMLElement | null>(null)
 const left = ref(props.x)
@@ -43,7 +55,7 @@ function handleKeyDown(event: KeyboardEvent) {
 function handlePointerDown(event: PointerEvent) {
   const target = event.target as Node
   if (panel.value?.contains(target) || props.trigger?.contains(target)) return
-  emit('close', false)
+  emit('close', false, isInteractiveTarget(event.target))
 }
 
 function closeOnViewportChange(event: Event) {

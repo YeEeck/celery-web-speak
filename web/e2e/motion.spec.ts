@@ -3887,6 +3887,40 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
     expect(await countNamedElements(page, SHARED_NAME), '减少动态效果下不该挂共享元素标识').toBe(0)
   })
 
+  // 回归：卡片开着时点另一个控件（头像、用户设置、频道行），那次点击必须照常生效。
+  // 曾经的失败形态：卡片由 document 的 pointerdown(capture) 关掉，而关闭路径在
+  // pointerdown 里同步调 startViewTransition —— 浏览器会把紧随其后的 click 整个吞掉，
+  // 于是「卡片关了，但那个控件毫无反应」，用户点一下等于点空。干净页面上单独复现过。
+  test('卡片开着时点其他控件：卡片关闭且那次点击照常落地（不被视图转场吞掉）', async ({ page, isMobile }) => {
+    test.skip(isMobile, '成员列表入口只在桌面布局上')
+    await loginMotionShell(page)
+
+    // ① 点头像 → 账户菜单必须打开
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    await page.getByTitle('用户账户').click()
+    await expect(page.locator('#account-menu'), '卡片开着时点头像，账户菜单应照常打开').toBeVisible()
+    await expect(page.locator('.profile-card')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#account-menu')).toHaveCount(0)
+
+    // ② 点用户设置 → 设置弹层必须打开
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    await page.getByTitle('用户设置').click()
+    await expect(page.getByRole('dialog', { name: '用户设置' }), '卡片开着时点用户设置，弹层应照常打开').toBeVisible()
+    await page.getByRole('dialog', { name: '用户设置' }).getByTitle('关闭').click()
+    await expect(page.getByRole('dialog', { name: '用户设置' })).toHaveCount(0)
+
+    // ③ 点频道行 → 必须真的切过去（以选中状态为准，不以可见性判断）
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    const selectedBefore = (await page.locator('.channel-row.selected').first().textContent())?.trim() ?? ''
+    const targetRow = page.locator('.channel-scroll > .channel-row:not(.selected)').first()
+    const targetName = (await targetRow.locator('.channel-label strong').textContent())?.trim() ?? ''
+    await targetRow.click()
+    await expect(page.locator('.channel-row.selected').first(), '卡片开着时点频道行，选中状态应切过去').toContainText(targetName)
+    expect(selectedBefore, '应确实换了频道（否则这条断言等于没测）').not.toContain(targetName)
+    await expect(page.locator('.profile-card')).toHaveCount(0)
+  })
+
   test('支持路径：视图转场的时长与曲线走 --motion-* 而不是 UA 默认值', async ({ page, isMobile }) => {
     test.skip(isMobile, '成员列表入口只在桌面布局上')
     await loginMotionShell(page)
