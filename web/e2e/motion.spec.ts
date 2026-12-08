@@ -344,7 +344,10 @@ test.describe('居中弹层退场', () => {
       await expect(backdrop).toHaveCount(1)
       const panel = backdrop.locator('> :is(section, div)')
       // 进场跑完后应停在终态：完全不透明、可接点击。
+      // 透明度 160ms 就结束，而进场位移的弹簧要 405ms；不等到 transform 归零就关闭，
+      // 会把还没跑完的进场与退场叠在一起，测到的不是退场本身。
       await expect.poll(() => panel.evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
+      await expect.poll(() => panel.evaluate((element) => getComputedStyle(element).transform), { message: '进场位移应已落定（transform: none）' }).toBe('none')
       expect(await backdrop.evaluate((element) => getComputedStyle(element).pointerEvents)).not.toBe('none')
 
       const result = await closeAndSample(page, backdrop)
@@ -364,6 +367,15 @@ test.describe('居中弹层退场', () => {
         leaving.every((entry) => entry.pointerEvents === 'none'),
         '退场一开始根节点就应停止接收点击',
       ).toBe(true)
+      const movingPanel = leaving.filter((entry) => Number.isFinite(entry.panelTranslateY))
+      expect(
+        movingPanel.some((entry) => Math.abs(entry.panelTranslateY) > 0.2 && Math.abs(entry.panelTranslateY) < 15.5),
+        '退场期间面板位移应出现中间值，不能第一帧就跳到 16px 终值',
+      ).toBe(true)
+      expect(
+        movingPanel.some((entry) => entry.panelTransformAnimated),
+        '退场期间应存在 transform 的 CSSTransition，而不是只有 opacity',
+      ).toBe(true)
       expect(result.hitDuringLeave, '退场期间点它原本按钮所在的坐标不应命中这张弹层').toBe(false)
       expect(result.removedAfterLeave, '过渡结束后元素必须从 DOM 移除').toBe(true)
       expect(result.stillGoneLater, '移除后不应重新出现').toBe(true)
@@ -376,6 +388,8 @@ type ModalSample = {
   inDocument: boolean
   leaving: boolean
   panelOpacity: number
+  panelTranslateY: number
+  panelTransformAnimated: boolean
   backdropAlpha: number
   pointerEvents: string
 }
@@ -430,6 +444,8 @@ async function closeAndSample(page: Page, backdrop: Locator): Promise<CloseResul
           inDocument: false,
           leaving: state.__modalLeaveStarted === true,
           panelOpacity: Number.NaN,
+          panelTranslateY: Number.NaN,
+          panelTransformAnimated: false,
           backdropAlpha: Number.NaN,
           pointerEvents: '',
         })
@@ -439,6 +455,13 @@ async function closeAndSample(page: Page, backdrop: Locator): Promise<CloseResul
       const backdropStyle = getComputedStyle(element)
       const panelStyle = panelElement ? getComputedStyle(panelElement) : null
       const panelOpacity = panelStyle ? Number.parseFloat(panelStyle.opacity) : Number.NaN
+      const panelMatrix = panelStyle
+        ? (panelStyle.transform === 'none' ? new DOMMatrix() : new DOMMatrix(panelStyle.transform))
+        : null
+      const panelTranslateY = panelMatrix ? panelMatrix.m42 : Number.NaN
+      const panelTransformAnimated = panelElement
+        ? panelElement.getAnimations().some((animation) => (animation as CSSTransition).transitionProperty === 'transform')
+        : false
       const backdropAlpha = readAlpha(backdropStyle.backgroundColor)
       const pointerEvents = backdropStyle.pointerEvents
       if (restingPanelOpacity === undefined && Number.isFinite(panelOpacity)) restingPanelOpacity = panelOpacity
@@ -454,6 +477,8 @@ async function closeAndSample(page: Page, backdrop: Locator): Promise<CloseResul
         inDocument,
         leaving: state.__modalLeaveStarted === true,
         panelOpacity,
+        panelTranslateY,
+        panelTransformAnimated,
         backdropAlpha,
         pointerEvents,
       })
@@ -525,6 +550,9 @@ type OverlayFrame = {
   // 进场/退场真正被淡的是哪个元素：锚定浮层淡根节点本身，弹层式浮层淡里面的面板。
   // 取两者更小的计算透明度，两类浮层就共用同一个「正在淡」判据。
   fade: number
+  // 退场时正在做 transform 过渡的那个元素（根或直属面板）的纵向位移与动画证据。
+  translateY: number
+  transformAnimated: boolean
   pointerEvents: string
 }
 
@@ -539,6 +567,8 @@ type OverlaySamplerWindow = Window & {
 type OverlayCase = {
   name: string
   selector: string
+  // 退场位移的终值：popover 8px，modal 面板 16px。用来断言「有中间值」而不是第一帧就到位。
+  exitTranslateY: number
   open: (page: Page) => Promise<void>
   close: (page: Page) => Promise<void>
 }
@@ -628,13 +658,22 @@ async function startOverlayWatcher(page: Page, selector: string): Promise<void> 
       if (target !== null) {
         if (target.isConnected) {
           const child = target.firstElementChild
+          const candidates = child ? [target, child] : [target]
+          const transformElement = candidates.find((element) => {
+            const style = getComputedStyle(element)
+            return style.transitionProperty.split(',').map((property) => property.trim()).includes('transform')
+          }) ?? target
+          const transformStyle = getComputedStyle(transformElement)
+          const matrix = transformStyle.transform === 'none' ? new DOMMatrix() : new DOMMatrix(transformStyle.transform)
           frames.push({
             inDocument: true,
             fade: Math.min(readOpacity(target), child ? readOpacity(child) : 1),
+            translateY: matrix.m42,
+            transformAnimated: transformElement.getAnimations().some((animation) => (animation as CSSTransition).transitionProperty === 'transform'),
             pointerEvents: getComputedStyle(target).pointerEvents,
           })
         } else {
-          frames.push({ inDocument: false, fade: Number.NaN, pointerEvents: '' })
+          frames.push({ inDocument: false, fade: Number.NaN, translateY: Number.NaN, transformAnimated: false, pointerEvents: '' })
         }
       }
       state.__overlaySampler = requestAnimationFrame(tick)
@@ -708,6 +747,15 @@ async function runOverlayCase(page: Page, overlayCase: OverlayCase): Promise<voi
     leaving.some((frame) => frame.fade > 0.02 && frame.fade < 0.98),
     `${overlayCase.name} 退场期间应真的在变淡`,
   ).toBe(true)
+  const moving = leaving.filter((frame) => Number.isFinite(frame.translateY))
+  expect(
+    moving.some((frame) => Math.abs(frame.translateY) > 0.2 && Math.abs(frame.translateY) < overlayCase.exitTranslateY - 0.05),
+    `${overlayCase.name} 退场期间位移应出现中间值，不能第一帧就跳到终值`,
+  ).toBe(true)
+  expect(
+    moving.some((frame) => frame.transformAnimated),
+    `${overlayCase.name} 退场期间应存在 transform 的 CSSTransition`,
+  ).toBe(true)
   const removedAt = afterClose.findIndex((frame) => !frame.inDocument)
   expect(removedAt, `${overlayCase.name} 过渡结束后元素才从 DOM 移除`).toBeGreaterThan(leaveStart)
   expect(afterClose[afterClose.length - 1].inDocument, `${overlayCase.name} 移除后不应重新出现`).toBe(false)
@@ -726,6 +774,7 @@ const overlayCases: OverlayCase[] = [
   {
     name: '账户菜单',
     selector: '#account-menu',
+    exitTranslateY: 8,
     async open(page) {
       await page.getByTitle('用户账户').click()
     },
@@ -736,6 +785,7 @@ const overlayCases: OverlayCase[] = [
   {
     name: '服务器操作菜单',
     selector: '.guild-action-menu',
+    exitTranslateY: 8,
     async open(page) {
       await page.getByTitle('服务器操作').click()
     },
@@ -746,6 +796,7 @@ const overlayCases: OverlayCase[] = [
   {
     name: '频道操作菜单',
     selector: '.channel-action-menu',
+    exitTranslateY: 8,
     async open(page) {
       await page.locator('.channel-scroll > .channel-row').first().click({ button: 'right' })
     },
@@ -756,6 +807,7 @@ const overlayCases: OverlayCase[] = [
   {
     name: '消息操作菜单',
     selector: '.message-action-menu',
+    exitTranslateY: 8,
     async open(page) {
       const row = page.locator('.message-row').last()
       // 先滚到可见再右键：滚动本身会触发菜单的「视口变化即关闭」，不能和真正的打开叠在一起。
@@ -770,6 +822,7 @@ const overlayCases: OverlayCase[] = [
   {
     name: '个人信息卡片',
     selector: '.profile-card',
+    exitTranslateY: 8,
     async open(page) {
       // 这一条验的是 motion-popover 那条 CSS 退场路径的机制（留在 DOM、不接点击、
       // 结束后才移除）。支持视图转场的浏览器上，资料卡的开合已经由视图转场接管，
@@ -794,6 +847,7 @@ const overlayCases: OverlayCase[] = [
   {
     name: '退出登录弹层',
     selector: '.logout-backdrop',
+    exitTranslateY: 16,
     async open(page) {
       await page.getByTitle('用户账户').click()
       await page.getByRole('menu', { name: '用户账户操作' }).getByRole('menuitem', { name: '退出登录', exact: true }).click()
@@ -805,6 +859,7 @@ const overlayCases: OverlayCase[] = [
   {
     name: '通话浮层',
     selector: '.call-overlay-backdrop',
+    exitTranslateY: 16,
     async open(page) {
       // 通话信令走 HTTP + WS；这里只截 HTTP 发起与取消两条，让浮层进入「呼出中」并停在那里。
       await page.route('**/api/calls', (route) => route.fulfill({
@@ -831,6 +886,7 @@ const overlayCases: OverlayCase[] = [
 const leaveGuildCase: OverlayCase = {
   name: '离开服务器弹层',
   selector: '.leave-guild-backdrop',
+  exitTranslateY: 16,
   async open(page) {
     await page.getByTitle('服务器操作').click()
     await page.getByRole('menu', { name: /的服务器操作$/ }).getByRole('menuitem', { name: '离开服务器', exact: true }).click()

@@ -16,6 +16,36 @@
   scale: .98;
 }
 
+/* 退场期间停用浮层内按压反馈的 scale 过渡（票 13）。
+   实测（Chromium 149，8080 生产构建）：点击右上角 X / 确认框「取消」关闭浮层时，按钮松手后的
+   scale 过渡会让面板的 transform 过渡创建后约 16ms 就直接 transitionend（getAnimations() 只剩
+   opacity），计算 transform 第一帧就是终值——用户读作「面板瞬间向下沉一下，然后只剩淡出」。
+   退场中的按钮已经 pointer-events:none，按压反馈没有保留价值；把 transition-property 收窄到
+   颜色三件套并让 scale 立刻归位，面板的位移过渡就恢复。
+   只放在 no-preference：减少动态效果档本来就只过渡透明度，不在这里重新打开任何过渡。 */
+@media (prefers-reduced-motion: no-preference) {
+  [class*="motion-"][class*="-leave-active"] :is(
+    .primary-button,
+    .secondary-button,
+    .danger-button,
+    .icon-button,
+    .send-button,
+    .account-trigger,
+    .transmission-mode-button,
+    .voice-participant-audio-toggle,
+    .voice-participant-volume-value
+  ) {
+    transition-property: color, background-color, border-color;
+    scale: 1;
+  }
+
+  /* 通话浮层的 .call-action 是唯一带 transform hover 过渡的浮层内按钮；退场时一并归位。 */
+  [class*="motion-"][class*="-leave-active"] .call-action {
+    transition-property: color, background-color, border-color;
+    transform: none;
+  }
+}
+
 /* 进场：位移 8px + 缩放 96%（票 07）。旧值 5px + 98% 在 160ms 内跑完，低于感知阈值。
    过冲自查：8 × 8.3% = 0.66px ≤ 4px，用默认档 snappy。
    退场不套弹簧：仍是 --motion-exit-float + --motion-exit-ease（120ms，比进场快）。 */
