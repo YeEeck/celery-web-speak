@@ -4075,6 +4075,180 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
   })
 })
 
+// 卡片切换的逐帧采样：按元素身份给每张卡编号（A=0，B=1），不依赖资料异步加载后的名字。
+// 过渡事件本身不适合断言旧卡：Vue 会在 120ms 退场结束的兜底定时器里先摘元素，
+// 真实的 transitionend 可能赶不到 document（motion-snap 注释里记录过同一现象）。
+type CardSwitchSample = {
+  id: number
+  name: string
+  opacity: number
+  scale: number
+  translateY: number
+}
+
+type CardSwitchFrame = { t: number, cards: CardSwitchSample[] }
+
+type CardSwitchWindow = Window & {
+  __switchFrames?: CardSwitchFrame[]
+  __switchSampler?: number
+}
+
+async function startCardSwitchWatcher(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const state = window as CardSwitchWindow
+    if (state.__switchSampler !== undefined) cancelAnimationFrame(state.__switchSampler)
+    state.__switchFrames = []
+    const ids = new WeakMap<Element, number>()
+    let nextId = 0
+    const startedAt = performance.now()
+    const tick = () => {
+      const cards = Array.from(document.querySelectorAll('.profile-card')).map((element) => {
+        let id = ids.get(element)
+        if (id === undefined) {
+          id = nextId
+          nextId += 1
+          ids.set(element, id)
+        }
+        const style = getComputedStyle(element)
+        const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform)
+        return {
+          id,
+          name: (element.textContent ?? '').trim().slice(0, 12),
+          opacity: Number.parseFloat(style.opacity),
+          scale: matrix.m11,
+          translateY: matrix.m42,
+        }
+      })
+      state.__switchFrames!.push({ t: performance.now() - startedAt, cards })
+      state.__switchSampler = requestAnimationFrame(tick)
+    }
+    tick()
+  })
+}
+
+async function stopCardSwitchWatcher(page: Page): Promise<CardSwitchFrame[]> {
+  return page.evaluate(() => {
+    const state = window as CardSwitchWindow
+    if (state.__switchSampler !== undefined) cancelAnimationFrame(state.__switchSampler)
+    state.__switchSampler = undefined
+    return state.__switchFrames ?? []
+  })
+}
+
+// ── 资料卡切换动效（票 14）───────────────────────────────────────────────
+//
+// 回归：卡片 A 开着时点另一个头像 B。pointerdown 先把 A 送进退场，click 才打开 B，
+// 两张卡会短暂共存。三条失败形态都在这条路径上：
+//   ① 旧卡还在 DOM 里时起视图转场 —— A 被冻进旧快照、B 这半程 :css="false"；
+//   ② 吸附时钟只按 motion-popover 记 —— A 的退场把 B 的进门弹簧一帧推到终点；
+//   ③ profileCardElement 取第一张卡 —— 共享元素挂到正在退场的 A 身上。
+// 这里断言外部行为：两张卡各自的位移过渡都完整跑完，且这次切换不起视图转场。
+test.describe('资料卡切换动效（票 14）', () => {
+  test('卡片开着时点另一个头像：旧卡收回、新卡弹出，且不起共享元素转场', async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('android'), '成员列表入口只在桌面布局上')
+
+    await request.post('/api/auth/login', { data: { username, password } })
+    const guildId = await firstJoinedGuildID(request)
+    const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`
+    const cardA = {
+      username: `switch_a_${suffix}`,
+      displayName: `切换甲${suffix.slice(-6)}`,
+      password: 'card-switch-password-a',
+    }
+    const cardB = {
+      username: `switch_b_${suffix}`,
+      displayName: `切换乙${suffix.slice(-6)}`,
+      password: 'card-switch-password-b',
+    }
+    let userIdA = 0
+    let userIdB = 0
+    try {
+      userIdA = (await createGuildMember(request, guildId, cardA)).id
+      userIdB = (await createGuildMember(request, guildId, cardB)).id
+
+      // 每个用例自己造两张相邻排序的卡，不依赖共享夹具；在 goto 之前注入计数器，
+      // 才能把 openProfileCard 里的 startViewTransition 调用全部记下来。
+      await page.addInitScript(() => {
+        const state = window as SharedTransitionWindow
+        state.__sharedCalls = []
+        const original = Document.prototype.startViewTransition
+        if (typeof original !== 'function') return
+        Document.prototype.startViewTransition = function (this: Document, ...args: unknown[]) {
+          state.__sharedCalls!.push({ namedAtCall: [] })
+          return original.apply(this, args as [() => Promise<void>])
+        }
+      })
+      await loginMotionShell(page)
+      await startTransitionRecorder(page, '.profile-card')
+
+      const rowA = page.locator('.member-row', { hasText: cardA.displayName }).first()
+      const rowB = page.locator('.member-row', { hasText: cardB.displayName }).first()
+      // 先把 B 行滚进视口；A/B 显示名同前缀，排序相邻，两行应同时在视口里。
+      // 卡片打开后不能再滚：卡片的 scroll(capture) 监听会把它自己关掉。
+      await rowB.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+      await expect(rowA, '两张卡的行应同时可见，否则切换要先滚动、测到的就不是原地切换').toBeInViewport()
+      await expect(rowB, '两张卡的行应同时可见').toBeInViewport()
+
+      await rowA.click()
+      await expect(page.locator('.profile-card')).toBeVisible()
+      // 等 A 的进场弹簧结束，并且离开 200ms 吸附窗口：这样 A 的退场必须完整播放，
+      // 不会因为「刚开就切」被吸附掉，正好把本票与票 08 的边界分开。
+      await page.waitForTimeout(900)
+      await expect(rowB, '打开 A 之后 B 行仍应留在原处').toBeInViewport()
+
+      await resetTransitionRecorder(page)
+      await page.evaluate(() => { (window as SharedTransitionWindow).__sharedCalls = [] })
+      await startCardSwitchWatcher(page)
+
+      await rowB.click()
+      await page.waitForTimeout(800)
+
+      const frames = await stopCardSwitchWatcher(page)
+      const traces = await collectTraces(page)
+      const entering = traces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
+      expect(entering, '新卡应有位移进场（完整弹出）: ' + JSON.stringify(traces)).toBeDefined()
+
+      const springMs = await readDurationTokenMs(page, '--motion-dur-spring-snappy')
+      expect(entering!.declaredMs, '新卡进场仍声明 snappy 弹簧时长').toBeCloseTo(springMs, 0)
+      // 吸附的指纹是「声明完整时长、实际一两帧就结束」。
+      expect(
+        entering!.lifetimeMs,
+        `新卡弹簧应完整播放，不被旧卡退场吸附（实际 ${entering!.lifetimeMs}ms / 声明 ${entering!.declaredMs}ms）`,
+      ).toBeGreaterThan(entering!.declaredMs * 0.6)
+
+      // A 是切换前就在文档里的那张卡（编号 0），B 是后挂的那张（编号 1）。
+      const oldSamples = frames.flatMap((frame) => frame.cards.filter((card) => card.id === 0))
+      const newSamples = frames.flatMap((frame) => frame.cards.filter((card) => card.id === 1))
+      expect(
+        frames.filter((frame) => frame.cards.length === 2).length,
+        '切换瞬间应能采到两张卡共存（旧卡正在退场）',
+      ).toBeGreaterThan(1)
+      expect(oldSamples.length, '应采到旧卡的退场帧').toBeGreaterThan(1)
+      expect(newSamples.length, '应采到新卡的进场帧').toBeGreaterThan(1)
+      expect(
+        oldSamples.some((card) => card.opacity > 0.02 && card.opacity < 0.98 && (card.scale < 0.999 || card.translateY > 0.2)),
+        '旧卡收回应出现透明度与位移的中间值，而不是被冻在旧快照里',
+      ).toBe(true)
+      expect(
+        newSamples.some((card) => card.opacity > 0.02 && card.opacity < 0.98),
+        '新卡弹出应出现透明度中间值',
+      ).toBe(true)
+      expect(Math.min(...newSamples.map((card) => card.scale)), '新卡弹簧应从 96% 缩放开始').toBeLessThan(0.995)
+      expect(Math.max(...newSamples.map((card) => card.scale)), '新卡弹簧应出现过冲，证明不是淡入到终态').toBeGreaterThan(1.0005)
+
+      const calls = await page.evaluate(() => (window as SharedTransitionWindow).__sharedCalls ?? [])
+      expect(calls, '卡片切换不应再起视图转场（否则旧卡会被冻进旧快照）').toHaveLength(0)
+
+      await expect(page.getByRole('dialog', { name: `${cardB.displayName}的个人信息卡片` })).toBeVisible()
+      await expect(page.locator('.profile-card'), '旧的 A 退场后只剩 B 一张卡').toHaveCount(1)
+    } finally {
+      if (userIdB !== 0) await deletePlatformUser(request, userIdB, cardB.username)
+      if (userIdA !== 0) await deletePlatformUser(request, userIdA, cardA.username)
+    }
+  })
+})
+
 type SharedTransitionWindow = Window & {
   __sharedCalls?: Array<{ namedAtCall: NamedElementInfo[] }>
   __namedFrames?: NamedFrame[]
