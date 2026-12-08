@@ -264,9 +264,9 @@
   animation: motion-drawer-right-static-in var(--motion-spatial) var(--motion-ease-out);
 }
 
-/* 共享元素转场（票 10）：头像 → 个人资料卡。
+/* 共享元素转场（票 10 / 12）：触发头像 ↔ 卡片内自己的 56px 头像。
    伪元素挂在文档根上，选择器里的标识与 src/utils/view-transition.ts 的 SHARED_ELEMENT_NAME 对齐。
-   时长与曲线走 --motion-*。**不套弹簧**：这是一次大位移面（头像 34–42px ↔ 卡片 340px），
+   时长与曲线走 --motion-*。**不套弹簧**：这是一次大位移面（触发头像 34–42px ↔ 卡片内头像 56px），
    按规格的过冲封顶（4px）与票 07 对 264px 成员栏的同一判断，大位移面只能用不过冲曲线。
    覆盖的只是时长与曲线，UA 的淡入淡出原样保留——两端形状不同，交叉淡变是唯一成立的衔接。 */
 ::view-transition-group(motion-shared-avatar) {

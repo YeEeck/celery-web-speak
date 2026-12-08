@@ -510,15 +510,17 @@ function openProfileCard(userId: number, trigger: HTMLElement, x: number, y: num
   closeChannelActionMenu()
   closeMessageActionMenu()
   closeVoiceParticipantActionMenu()
-  // 共享元素（票 10）：头像 → 资料卡。三条判据在这里现取：不支持或开了减少动态效果时
-  // start 为 null，runSharedTransition 退化成「只做更新」，motion-popover 照常播。
+  // 共享元素（票 10 / 12）：触发头像 → 资料卡内自己的 56px 头像。
+  // 三条判据在这里现取：不支持或开了减少动态效果时 start 为 null，
+  // runSharedTransition 退化成「只做更新」，motion-popover 照常播。
   const start = sharedTransitionStart(document, window.matchMedia.bind(window))
   const avatar = sharedAvatarOf(trigger)
   let cardElement: HTMLElement | null = null
   profileCardViewTransition.value = runSharedTransition({
     markOld: () => nameSharedElement(avatar),
     // 新侧必须在**截新图之前**就位：更新回调里 DOM 一落定浏览器就拍照，等下一帧太晚。
-    markNew: () => nameSharedElement(cardElement),
+    // 新侧是卡片内自己的头像（56px），不是整张卡片——挂卡片根会让头像快照被形变到 340px 外框。
+    markNew: () => nameSharedElement(profileCardAvatar(cardElement)),
     update: async () => {
       profileCard.value = { userId, x, y, trigger, onClose, guildId }
       profileCardData.value = null
@@ -532,6 +534,12 @@ function openProfileCard(userId: number, trigger: HTMLElement, x: number, y: num
       profileCardViewTransition.value = false
     },
   }, { start })
+}
+
+// 资料卡里要当共享元素的那颗头像。找不到就返回 null——**绝不回退成整张卡片**：
+// 一旦命名 .profile-card 根节点，浏览器就会把触发头像的快照拉伸到 340px 卡片外框。
+function profileCardAvatar(card: HTMLElement | null): HTMLElement | null {
+  return card?.querySelector<HTMLElement>('.avatar') ?? null
 }
 
 // 等资料卡真的落到「可见且已定位」的那一帧。
@@ -593,13 +601,13 @@ function closeProfileCard(restoreFocus = false, blocksFollowingClick = false) {
     if (restoreFocus) void nextTick(() => trigger?.focus())
   }
 
-  // 共享元素（票 10）：卡片 → 头像。
+  // 共享元素（票 10 / 12）：卡片内头像 → 触发头像。
   // 状态清空一律挪进 update()：清空会把卡片内容改成空壳（高度当场变），放在 start()
   // 之前会被拍进**旧**快照——「收回头像」会变成「卡片先自己塌掉再收回」。
   // 支持路径上卡片在 update() 里同步卸载（Vue 在没有 css 过渡时立即摘），
   // 所以截新图时它已经不在文档里，「卡片收回头像」不会留一个原地鬼影。
   profileCardViewTransition.value = runSharedTransition({
-    markOld: () => nameSharedElement(cardElement),
+    markOld: () => nameSharedElement(profileCardAvatar(cardElement)),
     update: async () => {
       resetCard()
     },
@@ -919,8 +927,9 @@ function closeChangelog() {
       </Transition>
     </Teleport>
     <Teleport to="body">
-      <!-- 共享元素（票 10）：支持视图转场时由它接管这次开合的动效，Vue 的进出场关掉
-           （:css="false"）——否则进场第一帧的 opacity 0 会被拍进新快照。
+      <!-- 共享元素（票 10 / 12）：支持视图转场时由它接管这次开合的动效，Vue 的进出场关掉
+           （:css="false"）——否则进场第一帧的 opacity 0 会被拍进新快照。共享元素两侧都是头像
+           （触发头像 ↔ 卡片内 56px 头像），卡片根不参与。
            不支持与减少动态效果的路径上 profileCardViewTransition 恒为 false，
            motion-popover 普通过渡原样保留。 -->
       <Transition name="motion-popover" appear :css="!profileCardViewTransition">

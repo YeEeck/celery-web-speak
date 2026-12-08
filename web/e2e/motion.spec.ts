@@ -3668,6 +3668,15 @@ type SnapTraceWindow = Window & {
 
 const SHARED_NAME = 'motion-shared-avatar'
 
+type NamedElementInfo = {
+  className: string
+  width: number
+  isCardRoot: boolean
+  insideProfileCard: boolean
+}
+
+type NamedFrame = { count: number, elements: NamedElementInfo[] }
+
 // 统计所有带某个 view-transition-name 的元素。用计算样式而不是内联样式：
 // 以后若有人改用类名挂标识，这条判据照样成立。
 async function countNamedElements(page: Page, name: string): Promise<number> {
@@ -3715,12 +3724,21 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
     await page.addInitScript((name: string) => {
       const state = window as SharedTransitionWindow
       state.__sharedCalls = []
+      const describe = (element: Element) => {
+        const rect = element.getBoundingClientRect()
+        return {
+          className: element.getAttribute('class') ?? '',
+          width: rect.width,
+          isCardRoot: element.classList.contains('profile-card'),
+          insideProfileCard: element.closest('.profile-card') !== null,
+        }
+      }
       const original = Document.prototype.startViewTransition
       if (typeof original !== 'function') return
       Document.prototype.startViewTransition = function (this: Document, ...args: unknown[]) {
-        const named: string[] = []
+        const named: Array<{ className: string, width: number, isCardRoot: boolean, insideProfileCard: boolean }> = []
         for (const element of document.querySelectorAll('*')) {
-          if (getComputedStyle(element).viewTransitionName === name) named.push(element.className)
+          if (getComputedStyle(element).viewTransitionName === name) named.push(describe(element))
         }
         state.__sharedCalls!.push({ namedAtCall: named })
         return original.apply(this, args as [() => Promise<void>])
@@ -3748,9 +3766,15 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
       // 调用那一刻标识已经挂在旧侧身上（打开=头像，收回=卡片），且只有一个。
       expect(call.namedAtCall.length, `第 ${index + 1} 次转场调用时应有且只有一个元素带标识`).toBe(1)
     }
-    // 展开的旧侧是头像，收回的旧侧是卡片。
-    expect(calls[0].namedAtCall[0]).toContain('avatar')
-    expect(calls[1].namedAtCall[0]).toContain('profile-card')
+    // 展开的旧侧是触发头像；收回的旧侧是卡片内 56px 头像，不是整张卡片。
+    expect(calls[0].namedAtCall[0].className).toContain('avatar')
+    expect(calls[0].namedAtCall[0].isCardRoot, '展开的旧侧不应是卡片根').toBe(false)
+    expect(calls[0].namedAtCall[0].insideProfileCard, '展开的旧侧应在资料卡外').toBe(false)
+    expect(calls[0].namedAtCall[0].width, '触发侧头像应远小于卡片宽度').toBeLessThan(100)
+    expect(calls[1].namedAtCall[0].className).toContain('avatar')
+    expect(calls[1].namedAtCall[0].isCardRoot, '收回的旧侧不应是卡片根').toBe(false)
+    expect(calls[1].namedAtCall[0].insideProfileCard, '收回的旧侧应在资料卡内').toBe(true)
+    expect(calls[1].namedAtCall[0].width, '卡片内头像应是 56px').toBeCloseTo(56, 0)
   })
 
   test('支持路径：视图转场期间标识不会同时出现在两个元素上', async ({ page, isMobile }) => {
@@ -3761,12 +3785,21 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
     await page.evaluate((name: string) => {
       const state = window as SharedTransitionWindow
       state.__namedFrames = []
-      const tick = () => {
-        let count = 0
-        for (const element of document.querySelectorAll('*')) {
-          if (getComputedStyle(element).viewTransitionName === name) count += 1
+      const describe = (element: Element) => {
+        const rect = element.getBoundingClientRect()
+        return {
+          className: element.getAttribute('class') ?? '',
+          width: rect.width,
+          isCardRoot: element.classList.contains('profile-card'),
+          insideProfileCard: element.closest('.profile-card') !== null,
         }
-        state.__namedFrames!.push(count)
+      }
+      const tick = () => {
+        const elements: Array<{ className: string, width: number, isCardRoot: boolean, insideProfileCard: boolean }> = []
+        for (const element of document.querySelectorAll('*')) {
+          if (getComputedStyle(element).viewTransitionName === name) elements.push(describe(element))
+        }
+        state.__namedFrames!.push({ count: elements.length, elements })
         state.__namedSampler = requestAnimationFrame(tick)
       }
       tick()
@@ -3783,8 +3816,15 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
       return state.__namedFrames ?? []
     })
     expect(frames.length, '应采到多帧').toBeGreaterThan(10)
-    expect(Math.max(...frames), '同一时刻页面上的共享元素标识不得超过一个').toBeLessThanOrEqual(1)
-    expect(Math.max(...frames), '过程里至少要有一帧真的带着标识（否则这条判据是空转）').toBe(1)
+    const counts = frames.map((frame) => frame.count)
+    expect(Math.max(...counts), '同一时刻页面上的共享元素标识不得超过一个').toBeLessThanOrEqual(1)
+    expect(Math.max(...counts), '过程里至少要有一帧真的带着标识（否则这条判据是空转）').toBe(1)
+    const namedElements = frames.flatMap((frame) => frame.elements)
+    expect(namedElements.every((element) => !element.isCardRoot), '整张资料卡根节点不能作为共享元素').toBe(true)
+    expect(
+      namedElements.some((element) => element.insideProfileCard && element.width > 54 && element.width < 58),
+      '至少一帧应把卡片内 56px 的头像命名为共享元素',
+    ).toBe(true)
   })
 
   test('不支持路径：删掉 API 后功能完全可用，不抛错，没有共享元素效果', async ({ page, isMobile }) => {
@@ -3967,8 +4007,8 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
 })
 
 type SharedTransitionWindow = Window & {
-  __sharedCalls?: Array<{ namedAtCall: string[] }>
-  __namedFrames?: number[]
+  __sharedCalls?: Array<{ namedAtCall: NamedElementInfo[] }>
+  __namedFrames?: NamedFrame[]
   __namedSampler?: number
   __popoverTransitions?: Array<{ property: string, opacity: string, pointerEvents: string }>
 }
