@@ -4247,6 +4247,71 @@ test.describe('资料卡切换动效（票 14）', () => {
       if (userIdA !== 0) await deletePlatformUser(request, userIdA, cardA.username)
     }
   })
+
+  test('快速 A/B 往返：B 的进场弹簧不被自己的旧时钟吸附', async ({ page, request }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('android'), '成员列表入口只在桌面布局上')
+
+    await request.post('/api/auth/login', { data: { username, password } })
+    const guildId = await firstJoinedGuildID(request)
+    const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`
+    const cardA = {
+      username: `switch_hot_a_${suffix}`,
+      displayName: `热切甲${suffix.slice(-6)}`,
+      password: 'card-switch-password-a',
+    }
+    const cardB = {
+      username: `switch_hot_b_${suffix}`,
+      displayName: `热切乙${suffix.slice(-6)}`,
+      password: 'card-switch-password-b',
+    }
+    let userIdA = 0
+    let userIdB = 0
+    try {
+      userIdA = (await createGuildMember(request, guildId, cardA)).id
+      userIdB = (await createGuildMember(request, guildId, cardB)).id
+      await loginMotionShell(page)
+      await startTransitionRecorder(page, '.profile-card')
+
+      const rowA = page.locator('.member-row', { hasText: cardA.displayName }).first()
+      const rowB = page.locator('.member-row', { hasText: cardB.displayName }).first()
+      await rowB.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(300)
+      await expect(rowA, '两张卡的行应同时可见').toBeInViewport()
+      await expect(rowB, '两张卡的行应同时可见').toBeInViewport()
+
+      // A 先打开（共享元素路径，不产生 B 的 CSS 时钟）。
+      await rowA.click()
+      await page.waitForTimeout(300)
+
+      // B 切入：B 的 CSS 进场开始，时钟被点亮。
+      await rowB.click()
+      await page.waitForTimeout(250)
+
+      // A 再切回：B 的进场被打断，B 的时钟停在这次取消时刻。
+      await rowA.click()
+      await page.waitForTimeout(50)
+
+      // 立刻切回 B：距 B 的上一次动效远小于 200ms。没有免吸附标记时，
+      // B 的 transform 会在 transitionrun 里被 Animation.finish() 一帧推到终点，只剩淡入。
+      await resetTransitionRecorder(page)
+      await rowB.click()
+      await page.waitForTimeout(800)
+
+      const traces = await collectTraces(page)
+      const entering = traces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
+      expect(entering, '切回 B 应采到 B 的位移进场: ' + JSON.stringify(traces)).toBeDefined()
+      expect(
+        entering!.lifetimeMs,
+        `切回 B 的弹簧应完整播放，不被 B 自己的旧时钟吸附（实际 ${entering!.lifetimeMs}ms / 声明 ${entering!.declaredMs}ms）`,
+      ).toBeGreaterThan(60)
+      // 标记只该出现在卡片切换的这次进场；它让上一条断言成立。
+      await expect(page.locator('.profile-card')).toHaveAttribute('data-motion-skip-snap', '')
+      await expect(page.getByRole('dialog', { name: `${cardB.displayName}的个人信息卡片` })).toBeVisible()
+    } finally {
+      if (userIdB !== 0) await deletePlatformUser(request, userIdB, cardB.username)
+      if (userIdA !== 0) await deletePlatformUser(request, userIdA, cardA.username)
+    }
+  })
 })
 
 type SharedTransitionWindow = Window & {
