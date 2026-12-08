@@ -28,6 +28,7 @@ import { usePokePromptStore } from '../stores/poke-prompt'
 import { useToastStore } from '../stores/toast'
 import { useVoiceStore, type VoiceParticipant } from '../stores/voice'
 import { useVoiceShortcuts } from '../stores/voice-shortcuts'
+import { isProfileCardSwitch } from '../utils/profile-card-switch'
 import {
   nameSharedElement,
   profileCardElement,
@@ -97,10 +98,8 @@ const voiceParticipantActionMenu = ref<{
 } | null>(null)
 const participantManagementPending = ref(false)
 const profileCard = ref<{ userId: number; x: number; y: number; trigger: HTMLElement | null; onClose: (() => void) | null; guildId: number | null; skipEnterSnap: boolean } | null>(null)
-// 卡片切换的判定窗口：pointerdown 已经把旧卡送进 120ms 退场，click 才打开新卡。
-// 退场可能被吸附成一帧、卡片先于 click 从 DOM 移除；所以「刚关过一张卡」也按切换处理，
-// 让新卡走普通 CSS 进场，并跳过它自己的吸附时钟。
-const PROFILE_CARD_SWITCH_WINDOW_MS = 400
+// 最近一次关闭的卡片。判定窗口与「同一个人重开算不算切换」都在
+// utils/profile-card-switch.ts 里，这里只负责把事实记下来。
 let lastClosedProfileCard: { userId: number; at: number } | null = null
 const profileCardData = ref<UserProfile | null>(null)
 // 共享元素（票 10）只在「真的起了一次视图转场」的那次开合里关掉 Vue 的进出场：
@@ -522,14 +521,17 @@ function openProfileCard(userId: number, trigger: HTMLElement, x: number, y: num
   // 视图转场只拍一次旧快照，而此刻旧卡还没收完——它会被冻在画面里；新卡这半程又被
   // :css="false" 关掉进场；共享元素的新侧还会挂到旧卡上（见 profileCardElement 的取法）。
   // 两张卡各走 motion-popover：旧卡收回、新卡弹出。
-  // 「刚关过一张卡」也算切换：旧卡可能被吸附成一帧、在 click 前就离开 DOM。
-  const recentlyClosedCard = lastClosedProfileCard !== null
-    && performance.now() - lastClosedProfileCard.at <= PROFILE_CARD_SWITCH_WINDOW_MS
-  const switchingCards = profileCard.value !== null || profileCardElement(document) !== null || recentlyClosedCard
-  // 同一张卡快速重开仍走吸附（票 08）；切换到另一张卡时给本次进场挂免吸附标记，
-  // 否则吸附时钟里 old B 的结束时刻会把新 B 的弹簧一帧推到终点，观感只剩淡入。
-  const reopeningSameCard = recentlyClosedCard && lastClosedProfileCard!.userId === userId
-  const skipEnterSnap = switchingCards && !reopeningSameCard
+  // 判定本身在 utils/profile-card-switch.ts：它有三个互相纠缠的输入，已经改错过两次。
+  // 返回 true 就两件事一起做——走普通锚点浮层的收回/弹出，并给本次进场挂免吸附标记。
+  // 同一张卡换个触发点重开（成员栏 → 消息头像）不算切换：它是同一张卡在原地重新弹出，
+  // 弹簧必须完整跑完。
+  const switchingCards = isProfileCardSwitch({
+    userId,
+    now: performance.now(),
+    cardOpen: profileCard.value !== null,
+    cardMounted: profileCardElement(document) !== null,
+    lastClosed: lastClosedProfileCard,
+  })
   // 共享元素（票 10 / 12）：触发头像 → 资料卡内自己的 56px 头像。
   // 三条判据在这里现取：不支持或开了减少动态效果时 start 为 null，
   // runSharedTransition 退化成「只做更新」，motion-popover 照常播。
@@ -542,7 +544,7 @@ function openProfileCard(userId: number, trigger: HTMLElement, x: number, y: num
     // 新侧是卡片内自己的头像（56px），不是整张卡片——挂卡片根会让头像快照被形变到 340px 外框。
     markNew: () => nameSharedElement(profileCardAvatar(cardElement)),
     update: async () => {
-      profileCard.value = { userId, x, y, trigger, onClose, guildId, skipEnterSnap }
+      profileCard.value = { userId, x, y, trigger, onClose, guildId, skipEnterSnap: switchingCards }
       profileCardData.value = null
       profileCardFailed.value = false
       profileCardLoading.value = true
