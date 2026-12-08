@@ -598,7 +598,12 @@ function closeProfileCard(restoreFocus = false, blocksFollowingClick = false) {
   const start = blocksFollowingClick
     ? null
     : sharedTransitionStart(document, window.matchMedia.bind(window))
+  // 视图转场的更新回调要等浏览器截完旧图才跑；期间用户可能已经打开了另一张卡
+  // （例如键盘切人：先 focus 滚动触发关闭，再按 Enter）。那次打开会同步换掉
+  // profileCard.value——这个时候旧的关闭回调不能再把新卡清掉。
+  const closingCard = profileCard.value
   const resetCard = () => {
+    if (profileCard.value !== closingCard) return
     closeAction?.()
     if (profileCard.value) profileCard.value.onClose = null
     ++profileCardVersion
