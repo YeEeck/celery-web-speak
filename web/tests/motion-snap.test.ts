@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SNAP_WINDOW_MS, isSnappedProperty, isTrackedProperty, motionFamily, shouldSnap } from '../src/utils/motion-snap.ts'
+import { SNAP_WINDOW_MS, isSnappedProperty, isTrackedProperty, motionFace, motionFamily, shouldSnap } from '../src/utils/motion-snap.ts'
 
 // 吸附的判定是纯数据契约。两个可测的缝：
 //   1. shouldSnap —— 200ms 窗口（规格原文，不是调参）；
@@ -50,6 +50,17 @@ test('动效家族从 Vue 的过渡类里取，进出场与归位归并到同一
   assert.equal(motionFamily('motion-modal-enter-active'), 'motion-modal')
   assert.equal(motionFamily('motion-list-move'), 'motion-list')
   assert.equal(motionFamily('motion-roster-enter-active'), 'motion-roster')
+})
+
+test('同一动效面可以按实例分账：不同资料卡不共享吸附窗口', () => {
+  assert.equal(motionFace('motion-popover', null), 'motion-popover', '没有实例键时保持原面键')
+  assert.equal(motionFace('motion-popover', undefined), 'motion-popover')
+  assert.equal(motionFace('motion-popover', ''), 'motion-popover')
+  const first = motionFace('motion-popover', 'profile-card:1')
+  const second = motionFace('motion-popover', 'profile-card:2')
+  assert.notEqual(first, second, '切换成另一个用户的资料卡不能共用旧卡的时钟')
+  assert.equal(first, motionFace('motion-popover', 'profile-card:1'), '同一张卡快速重开仍要共用时钟')
+  assert.equal(motionFace('motion-toast', 'profile-card:1'), 'motion-toast:profile-card:1', '实例键不改变动效面本身')
 })
 
 test('不带动效过渡类的元素没有家族（按压与悬停因此进不了吸附时钟）', () => {

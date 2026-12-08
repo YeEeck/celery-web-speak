@@ -18,8 +18,9 @@
 // 不同元素（实测：每次开都是新节点，旧的只活到退场结束）。按元素记时钟，新元素永远
 // 读不到上一次的时间戳，吸附就永远不会触发。所以键取「动效面」：元素自身或祖先身上
 // 的 motion-* 过渡类（motion-popover-enter-active / motion-toast-move / ...），
-// 去掉 enter/leave/move 后缀后归并成一个键。这正是票 01–07 一直在用的那套词汇，
-// 不新造标识，也不需要给组件加 data 属性。
+// 去掉 enter/leave/move 后缀后归并成一个键。这正是票 01–07 一直在用的那套词汇。
+// 同一个面里会换内容的实例（资料卡按用户）再挂 data-motion-key 分账：旧卡的退场
+// 不能被当成同一控件的连点，去把另一张新卡的进场吸附掉。
 // 面的归属在 transitionrun 那一刻就记下来（见下）：Vue 会在过渡结束时先摘掉类再让
 // transitionend 冒出来，届时按类名反查只会拿到 null。
 //
@@ -79,6 +80,9 @@ export function isTrackedProperty(property: string): boolean {
 const TRANSITION_CLASS = /^motion-(.+)-(?:enter|leave)-(?:active|from|to)$/
 const MOVE_CLASS = /^motion-(.+)-move$/
 
+/** 同一动效面内区分逻辑实例的键；挂在动效根节点上，只对需要分账的面生效。 */
+const MOTION_KEY_ATTRIBUTE = 'data-motion-key'
+
 /** 从一个元素的类名里取动效面；不是过渡类则返回 null。 */
 export function motionFamily(className: string): string | null {
   for (const name of className.split(/\s+/)) {
@@ -90,12 +94,23 @@ export function motionFamily(className: string): string | null {
   return null
 }
 
-/** 元素自身或祖先身上的动效面（弹层式浮层的面板挂在带过渡类的背板下）。 */
-export function nearestMotionFamily(element: Element | null): string | null {
+/**
+ * 动效面的时钟键。带实例键时把同一个面拆成多条时钟（如不同用户的资料卡）；
+ * 不带时仍是原来的面键，菜单、Toast 等行为不变。
+ */
+export function motionFace(family: string, key: string | null | undefined): string {
+  return key ? `${family}:${key}` : family
+}
+
+/**
+ * 元素自身或祖先身上的动效面键。实例键取该节点上的 data-motion-key——
+ * 键和过渡类必须挂在同一个节点。
+ */
+export function nearestMotionFace(element: Element | null): string | null {
   let node: Element | null = element
   while (node !== null) {
     const family = motionFamily(node.className ?? '')
-    if (family !== null) return family
+    if (family !== null) return motionFace(family, node.getAttribute(MOTION_KEY_ATTRIBUTE))
     node = node.parentElement
   }
   return null
@@ -140,8 +155,8 @@ export function transitionDurationMs(element: Element, property: string): number
 }
 
 export function createMotionSnap() {
-  // 键是动效面，值是「这个面上一次位移/缩放动效的结束时刻」。条目数等于页面用到的
-  // 动效面数量（个位数），不会随开关次数增长。
+  // 键是动效面（可带实例键，如资料卡按用户），值是「这个面上一次位移/缩放动效的结束时刻」。
+  // 条目数 = 页面用到的动效面数量 + 看过的资料卡用户数；后者每位一条，不随开关次数增长。
   //
   // 结束时刻两条路各写一半，缺一不可：
   //  · transitionend / transitioncancel 到了 —— 用事件自带的 timeStamp，最准；
@@ -174,7 +189,7 @@ export function createMotionSnap() {
     if (!isTrackedProperty(property)) return
 
     if (event.type === 'transitionrun') {
-      const family = nearestMotionFamily(target)
+      const family = nearestMotionFace(target)
       if (family === null) return
       familyOf.set(target, family)
       // 判据只有一条：上一次位移/缩放动效「结束」在 200ms 内（还没结束当然也算）。
@@ -187,7 +202,7 @@ export function createMotionSnap() {
     // 只有位移与缩放参与时钟：透明度是同一组过渡的另一条，它的起止不对应「位移有没有
     // 跑完」；把它算进去会让 160ms 的淡入淡出把 405ms 的弹簧提前判结束。
     if (!isSnappedProperty(property)) return
-    const family = familyOf.get(target) ?? nearestMotionFamily(target)
+    const family = familyOf.get(target) ?? nearestMotionFace(target)
     if (family === null) return
 
     if (event.type === 'transitionstart') {

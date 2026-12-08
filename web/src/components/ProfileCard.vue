@@ -202,9 +202,12 @@ function remainingBan(member: User): string {
 </script>
 
 <template>
+  <!-- data-motion-key 让吸附时钟按用户分账（见 utils/motion-snap.ts）：切换成另一个人的卡时，
+       旧卡的退场不会把新卡的弹簧吸附掉；同一张卡快速重开仍复用同一个键。 -->
   <section
     ref="panel"
     class="profile-card"
+    :data-motion-key="'profile-card:' + userId"
     :class="[originClass, { positioned }]"
     :style="{ left: `${left}px`, top: `${top}px` }"
     role="dialog"
