@@ -715,6 +715,14 @@ const overlayCases: OverlayCase[] = [
     name: '个人信息卡片',
     selector: '.profile-card',
     async open(page) {
+      // 这一条验的是 motion-popover 那条 CSS 退场路径的机制（留在 DOM、不接点击、
+      // 结束后才移除）。支持视图转场的浏览器上，资料卡的开合已经由视图转场接管，
+      // 节点在更新回调里就摘掉了——那条路径由本节后面的「共享元素转场」用例覆盖。
+      // 所以这里先把 API 摘掉，让这条用例固定测退化路径（判据是「操作时现取」，
+      // 运行时删除与初始化时删除等价）。类名与行为断言一个字都不用改。
+      await page.evaluate(() => {
+        delete (Document.prototype as Document & { startViewTransition?: unknown }).startViewTransition
+      })
       const row = page.locator('.member-row', { hasText: motionMember.account.displayName }).first()
       // 先滚到可见再点：成员行可能在视口外，点击会先滚动，而滚动会触发卡片的
       // 「视口变化即关闭」，把刚打开的卡片立刻收掉。滚动必须与真正的打开分开。
@@ -3650,3 +3658,278 @@ type SnapTraceWindow = Window & {
   __snapOpen?: Map<Element, Record<string, { startedAt: number, declaredMs: number, direction: 'enter' | 'leave' }>>
 }
 
+
+// ── 共享元素转场（票 10）─────────────────────────────────────────────────
+//
+// 规格要求「只能做渐进增强」：view-transition-name / startViewTransition() 是
+// Baseline 2025，而本项目跑在自建服务器 + 用户任意浏览器上。这一节就是那三条路径的
+// 外部证据，断言口径与全文一致——只读计算样式、API 调用记录与最终 DOM，不截图。
+//
+// 「不支持的浏览器」用 page.addInitScript 把 API 删掉来伪造：这是可控且可重复的证伪装置，
+// 比找一台旧浏览器靠谱。伪造必须在 goto 之前注入，否则模块早已读到原生实现。
+
+const SHARED_NAME = 'motion-shared-avatar'
+
+// 统计所有带某个 view-transition-name 的元素。用计算样式而不是内联样式：
+// 以后若有人改用类名挂标识，这条判据照样成立。
+async function countNamedElements(page: Page, name: string): Promise<number> {
+  return page.evaluate((name) => {
+    let count = 0
+    for (const element of document.querySelectorAll('*')) {
+      if (getComputedStyle(element).viewTransitionName === name) count += 1
+    }
+    return count
+  }, name)
+}
+
+// 从成员列表里开一张资料卡：找到行、先滚到可见（滚动会触发卡片的「视口变化即关闭」，
+// 必须与真正的打开分开）、再点。
+async function openMemberProfileCard(page: Page, displayName: string): Promise<void> {
+  const row = page.locator('.member-row', { hasText: displayName }).first()
+  await row.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(300)
+  await row.click()
+  await expect(page.locator('.profile-card')).toBeVisible()
+}
+
+async function closeMemberProfileCard(page: Page): Promise<void> {
+  // 卡片没有焦点陷阱，关闭靠「点到自己外面」。
+  await page.locator('.channel-title').click()
+}
+
+test.describe('共享元素转场：渐进增强（票 10）', () => {
+  test.beforeAll(async ({ request }, testInfo) => {
+    if (testInfo.project.name.startsWith('android')) return
+    // 复用锚定浮层那一节的成员夹具：同一套账号，用例结束统一删。
+    if (motionMember.userId !== 0) return
+    await request.post('/api/auth/login', { data: { username, password } })
+    motionMember.guildId = await firstJoinedGuildID(request)
+    const suffix = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`
+    motionMember.account.username = `motion_shared_${suffix}`
+    motionMember.account.displayName = `共享成员${suffix.slice(-6)}`
+    motionMember.userId = (await createGuildMember(request, motionMember.guildId, motionMember.account)).id
+  })
+
+  test('支持路径：展开/收回各起一次视图转场，标识同时唯一，结束后摘干净', async ({ page, isMobile }) => {
+    test.skip(isMobile, '成员列表入口只在桌面布局上')
+    // 记录 startViewTransition 的调用与「调用那一刻页面上带标识的元素数」。
+    // 唯一性正是在这一刻最要紧：旧侧已挂上、新侧还没挂。
+    await page.addInitScript((name: string) => {
+      const state = window as SharedTransitionWindow
+      state.__sharedCalls = []
+      const original = Document.prototype.startViewTransition
+      if (typeof original !== 'function') return
+      Document.prototype.startViewTransition = function (this: Document, ...args: unknown[]) {
+        const named: string[] = []
+        for (const element of document.querySelectorAll('*')) {
+          if (getComputedStyle(element).viewTransitionName === name) named.push(element.className)
+        }
+        state.__sharedCalls!.push({ namedAtCall: named })
+        return original.apply(this, args as [() => Promise<void>])
+      }
+    }, SHARED_NAME)
+
+    await loginMotionShell(page)
+    expect(
+      await page.evaluate(() => typeof document.startViewTransition),
+      '本机 Chromium 应支持视图转场（不支持的话这一节退化成在测另一条路径）',
+    ).toBe('function')
+
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    // 展开：动画跑完后标识必须已经摘掉，不能常驻在头像或卡片上。
+    await expect.poll(() => countNamedElements(page, SHARED_NAME), { message: '展开后不应有元素还挂着共享元素标识' }).toBe(0)
+    await expect(page.locator('.profile-card')).toBeVisible()
+
+    await closeMemberProfileCard(page)
+    await expect(page.locator('.profile-card')).toHaveCount(0, { timeout: 3_000 })
+    await expect.poll(() => countNamedElements(page, SHARED_NAME), { message: '收回后不应有元素还挂着共享元素标识' }).toBe(0)
+
+    const calls = await page.evaluate(() => (window as SharedTransitionWindow).__sharedCalls ?? [])
+    expect(calls.length, '展开与收回各应起一次视图转场：' + JSON.stringify(calls)).toBe(2)
+    for (const [index, call] of calls.entries()) {
+      // 调用那一刻标识已经挂在旧侧身上（打开=头像，收回=卡片），且只有一个。
+      expect(call.namedAtCall.length, `第 ${index + 1} 次转场调用时应有且只有一个元素带标识`).toBe(1)
+    }
+    // 展开的旧侧是头像，收回的旧侧是卡片。
+    expect(calls[0].namedAtCall[0]).toContain('avatar')
+    expect(calls[1].namedAtCall[0]).toContain('profile-card')
+  })
+
+  test('支持路径：视图转场期间标识不会同时出现在两个元素上', async ({ page, isMobile }) => {
+    test.skip(isMobile, '成员列表入口只在桌面布局上')
+    await loginMotionShell(page)
+    // 逐帧采样：整个开合过程里，带标识的元素数永远 ≤ 1。
+    // 这条与上一条互补——上一条看的是 API 调用的那一刻，这条看的是中间每一帧。
+    await page.evaluate((name: string) => {
+      const state = window as SharedTransitionWindow
+      state.__namedFrames = []
+      const tick = () => {
+        let count = 0
+        for (const element of document.querySelectorAll('*')) {
+          if (getComputedStyle(element).viewTransitionName === name) count += 1
+        }
+        state.__namedFrames!.push(count)
+        state.__namedSampler = requestAnimationFrame(tick)
+      }
+      tick()
+    }, SHARED_NAME)
+
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    await page.waitForTimeout(400)
+    await closeMemberProfileCard(page)
+    await page.waitForTimeout(400)
+
+    const frames = await page.evaluate(() => {
+      const state = window as SharedTransitionWindow
+      if (state.__namedSampler !== undefined) cancelAnimationFrame(state.__namedSampler)
+      return state.__namedFrames ?? []
+    })
+    expect(frames.length, '应采到多帧').toBeGreaterThan(10)
+    expect(Math.max(...frames), '同一时刻页面上的共享元素标识不得超过一个').toBeLessThanOrEqual(1)
+    expect(Math.max(...frames), '过程里至少要有一帧真的带着标识（否则这条判据是空转）').toBe(1)
+  })
+
+  test('不支持路径：删掉 API 后功能完全可用，不抛错，没有共享元素效果', async ({ page, isMobile }) => {
+    test.skip(isMobile, '成员列表入口只在桌面布局上')
+    // 证伪装置：在页面脚本跑起来之前把 API 从原型与实例上都删掉。
+    await page.addInitScript(() => {
+      const proto = Document.prototype as Document & { startViewTransition?: unknown }
+      delete proto.startViewTransition
+      const instance = document as Document & { startViewTransition?: unknown }
+      delete instance.startViewTransition
+    })
+    const pageErrors: string[] = []
+    page.on('pageerror', (error) => pageErrors.push(error.message))
+    await loginMotionShell(page)
+    expect(await page.evaluate(() => typeof document.startViewTransition), 'API 已被删掉').toBe('undefined')
+
+    const card = page.getByRole('dialog', { name: `${motionMember.account.displayName}的个人信息卡片` })
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    // 功能完全可用：卡片可见、可交互、标识一个都没有。
+    await expect(card).toBeVisible()
+    expect(await countNamedElements(page, SHARED_NAME), '不支持时不该挂任何共享元素标识').toBe(0)
+    // 卡片里的可交互元素仍可点（功能可用不只是「出现了」）。
+    await expect(card.getByRole('button', { name: '语音通话' })).toBeEnabled()
+
+    await closeMemberProfileCard(page)
+    await expect(card).toHaveCount(0, { timeout: 3_000 })
+    // 再开一次，确认关掉之后仍然能开（状态没有被半吊子的实现卡住）。
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    await expect(card).toBeVisible()
+    await closeMemberProfileCard(page)
+    await expect(card).toHaveCount(0, { timeout: 3_000 })
+    expect(pageErrors, '不支持路径不应抛出运行时错误').toEqual([])
+  })
+
+  test('不支持路径：motion-popover 普通过渡仍在（渐进增强不是替换）', async ({ page, isMobile }) => {
+    test.skip(isMobile, '成员列表入口只在桌面布局上')
+    await page.addInitScript(() => {
+      const proto = Document.prototype as Document & { startViewTransition?: unknown }
+      delete proto.startViewTransition
+    })
+    await loginMotionShell(page)
+    // 在卡片出现之前就挂好监听，采一次真正的进场过渡。
+    await page.evaluate(() => {
+      const state = window as SharedTransitionWindow
+      state.__popoverTransitions = []
+      document.addEventListener('transitionrun', (event) => {
+        const target = event.target
+        if (!(target instanceof Element) || !target.classList.contains('profile-card')) return
+        state.__popoverTransitions!.push({
+          property: (event as TransitionEvent).propertyName,
+          className: target.className,
+        })
+      }, true)
+    })
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    await page.waitForTimeout(500)
+    const traces = await page.evaluate(() => (window as SharedTransitionWindow).__popoverTransitions ?? [])
+    expect(traces.length, '不支持路径上资料卡应仍走 motion-popover 过渡').toBeGreaterThan(0)
+    expect(
+      traces.some((trace) => trace.className.includes('motion-popover-enter-active')),
+      '进场应仍是 motion-popover 的过渡类',
+    ).toBe(true)
+    expect(
+      traces.map((trace) => trace.property),
+      '普通过渡应过渡透明度与位移（弹簧那一条）',
+    ).toEqual(expect.arrayContaining(['opacity', 'transform']))
+    await closeMemberProfileCard(page)
+    await expect(page.locator('.profile-card')).toHaveCount(0, { timeout: 3_000 })
+  })
+
+  test('减少动效路径：emulateMedia(reduce) 下不调用 startViewTransition', async ({ page, isMobile }) => {
+    test.skip(isMobile, '成员列表入口只在桌面布局上')
+    // 必须先设偏好再 goto：首屏样式按什么偏好算，决定了组件读到哪一档。
+    await emulateReducedMotion(page)
+    await page.addInitScript(() => {
+      const state = window as SharedTransitionWindow
+      state.__sharedCalls = []
+      const original = Document.prototype.startViewTransition
+      if (typeof original !== 'function') return
+      Document.prototype.startViewTransition = function (this: Document, ...args: unknown[]) {
+        state.__sharedCalls!.push({ namedAtCall: ['called'] })
+        return original.apply(this, args as [() => Promise<void>])
+      }
+    })
+    await loginMotionShell(page)
+    expect(
+      await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
+      'Playwright 应把 reducedMotion: reduce 传给渲染进程',
+    ).toBe(true)
+
+    await openMemberProfileCard(page, motionMember.account.displayName)
+    await page.waitForTimeout(300)
+    await closeMemberProfileCard(page)
+    await expect(page.locator('.profile-card')).toHaveCount(0, { timeout: 3_000 })
+
+    const calls = await page.evaluate(() => (window as SharedTransitionWindow).__sharedCalls ?? [])
+    expect(calls.length, '减少动态效果下不得调用 startViewTransition').toBe(0)
+    expect(await countNamedElements(page, SHARED_NAME), '减少动态效果下不该挂共享元素标识').toBe(0)
+  })
+
+  test('支持路径：视图转场的时长与曲线走 --motion-* 而不是 UA 默认值', async ({ page, isMobile }) => {
+    test.skip(isMobile, '成员列表入口只在桌面布局上')
+    await loginMotionShell(page)
+    // 伪元素只有在一次转场存在时才可读，所以先起一次、在 ready 之后读。
+    const reading = await page.evaluate(async (name: string) => {
+      const root = document.documentElement
+      const avatar = document.querySelector('.member-row .avatar')
+      if (!(avatar instanceof HTMLElement)) return null
+      avatar.style.viewTransitionName = name
+      const transition = document.startViewTransition(() => {
+        avatar.style.viewTransitionName = ''
+      })
+      await transition.ready
+      const group = getComputedStyle(root, `::view-transition-group(${name})`)
+      const old = getComputedStyle(root, `::view-transition-old(${name})`)
+      const result = {
+        groupDuration: group.animationDuration,
+        groupTiming: group.animationTimingFunction,
+        oldDuration: old.animationDuration,
+        tokens: {
+          spatial: getComputedStyle(root).getPropertyValue('--motion-spatial').trim(),
+          easeOut: getComputedStyle(root).getPropertyValue('--motion-ease-out').trim(),
+        },
+      }
+      transition.skipTransition()
+      await transition.finished.catch(() => {})
+      return result
+    }, SHARED_NAME)
+    expect(reading, '成员列表里应能找到头像').not.toBeNull()
+    // --motion-spatial 是 220ms；UA 默认是 250ms，读得出来就说明真的是我们的 token。
+    expect(reading!.tokens.spatial).toBe('220ms')
+    expect(reading!.groupDuration, '共享元素组动画时长应取 --motion-spatial').toBe('0.22s')
+    expect(reading!.oldDuration, '快照淡变的时长也应取 --motion-spatial').toBe('0.22s')
+    // 大位移面只用不过冲曲线：--motion-ease-out 是 cubic-bezier，不是弹簧。
+    expect(reading!.tokens.easeOut.startsWith('cubic-bezier'), '大位移面不该套弹簧').toBe(true)
+    expect(reading!.groupTiming).not.toContain('linear(')
+    expect(await countNamedElements(page, SHARED_NAME), '临时探针的标识应已摘掉').toBe(0)
+  })
+})
+
+type SharedTransitionWindow = Window & {
+  __sharedCalls?: Array<{ namedAtCall: string[] }>
+  __namedFrames?: number[]
+  __namedSampler?: number
+  __popoverTransitions?: Array<{ property: string, className: string }>
+}

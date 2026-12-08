@@ -28,6 +28,13 @@ import { usePokePromptStore } from '../stores/poke-prompt'
 import { useToastStore } from '../stores/toast'
 import { useVoiceStore, type VoiceParticipant } from '../stores/voice'
 import { useVoiceShortcuts } from '../stores/voice-shortcuts'
+import {
+  nameSharedElement,
+  profileCardElement,
+  runSharedTransition,
+  sharedAvatarOf,
+  sharedTransitionStart,
+} from '../utils/view-transition'
 import type { Channel, GuildSummary, Message, UserProfile, User, VersionResponse } from '../types'
 
 const LAST_SEEN_VERSION_KEY = 'cws.lastSeenVersion'
@@ -91,6 +98,11 @@ const voiceParticipantActionMenu = ref<{
 const participantManagementPending = ref(false)
 const profileCard = ref<{ userId: number; x: number; y: number; trigger: HTMLElement | null; onClose: (() => void) | null; guildId: number | null } | null>(null)
 const profileCardData = ref<UserProfile | null>(null)
+// 共享元素（票 10）只在「真的起了一次视图转场」的那次开合里关掉 Vue 的进出场：
+// 视图转场期间页面自己的 DOM 不被绘制，画面上只有两张快照，而 Vue 的进场第一帧是
+// opacity 0 / scale(.96)——留着它，新快照拍到的就是「头像长成一个看不见的盒子」。
+// 不支持与减少动态效果的路径上 start 为 null，这个标志恒为 false，motion-popover 照常播。
+const profileCardViewTransition = ref(false)
 const profileCardLoading = ref(false)
 const profileCardFailed = ref(false)
 let profileCardVersion = 0
@@ -498,12 +510,42 @@ function openProfileCard(userId: number, trigger: HTMLElement, x: number, y: num
   closeChannelActionMenu()
   closeMessageActionMenu()
   closeVoiceParticipantActionMenu()
-  profileCard.value = { userId, x, y, trigger, onClose, guildId }
-  profileCardData.value = null
-  profileCardFailed.value = false
-  profileCardLoading.value = true
-  const version = ++profileCardVersion
-  void fetchProfileCard(userId, version)
+  // 共享元素（票 10）：头像 → 资料卡。三条判据在这里现取：不支持或开了减少动态效果时
+  // start 为 null，runSharedTransition 退化成「只做更新」，motion-popover 照常播。
+  const start = sharedTransitionStart(document, window.matchMedia.bind(window))
+  const avatar = sharedAvatarOf(trigger)
+  let cardElement: HTMLElement | null = null
+  profileCardViewTransition.value = runSharedTransition({
+    markOld: () => nameSharedElement(avatar),
+    // 新侧必须在**截新图之前**就位：更新回调里 DOM 一落定浏览器就拍照，等下一帧太晚。
+    markNew: () => nameSharedElement(cardElement),
+    update: async () => {
+      profileCard.value = { userId, x, y, trigger, onClose, guildId }
+      profileCardData.value = null
+      profileCardFailed.value = false
+      profileCardLoading.value = true
+      const version = ++profileCardVersion
+      void fetchProfileCard(userId, version)
+      cardElement = await mountProfileCardElement()
+    },
+    settle: () => {
+      profileCardViewTransition.value = false
+    },
+  }, { start })
+}
+
+// 等资料卡真的落到「可见且已定位」的那一帧。
+// ProfileCard 的定位在 onMounted 里还要过一次 nextTick 才翻 positioned，而 .profile-card
+// 在 positioned 之前是 visibility: hidden。差这一拍，截新图会拍到一张看不见的卡片。
+// 最多等几拍就放弃（浏览器会退回普通过渡，功能不受影响），不无限循环。
+async function mountProfileCardElement(): Promise<HTMLElement | null> {
+  let element: HTMLElement | null = null
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await nextTick()
+    element = profileCardElement(document)
+    if (element && getComputedStyle(element).visibility === 'visible') return element
+  }
+  return element
 }
 
 async function fetchProfileCard(userId: number, version: number) {
@@ -521,15 +563,42 @@ async function fetchProfileCard(userId: number, version: number) {
 }
 
 function closeProfileCard(restoreFocus = false) {
-  const trigger = profileCard.value?.trigger
-  profileCard.value?.onClose?.()
-  if (profileCard.value) profileCard.value.onClose = null
-  ++profileCardVersion
-  profileCard.value = null
-  profileCardData.value = null
-  profileCardLoading.value = false
-  profileCardFailed.value = false
-  if (restoreFocus) void nextTick(() => trigger?.focus())
+  // 没有开着的卡片就没有共享元素可讲，也不该为此起一次视图转场。
+  // 这个函数被多个 watch 调用（切服务器、缩窄视口、离开抽屉……），用与不用都一样。
+  if (profileCard.value === null) return
+  const trigger = profileCard.value.trigger
+  const closeAction = profileCard.value.onClose ?? null
+  // 旧侧是**此刻还在页面上**的卡片节点；新侧是触发点里的头像。两侧都必须活着且可见：
+  // 离场中的卡片副本不是有效的新侧（它此刻正走退场，拍下来是一片空白）。
+  const cardElement = profileCardElement(document)
+  const avatar = sharedAvatarOf(trigger)
+  const start = sharedTransitionStart(document, window.matchMedia.bind(window))
+  const resetCard = () => {
+    closeAction?.()
+    if (profileCard.value) profileCard.value.onClose = null
+    ++profileCardVersion
+    profileCard.value = null
+    profileCardData.value = null
+    profileCardLoading.value = false
+    profileCardFailed.value = false
+    if (restoreFocus) void nextTick(() => trigger?.focus())
+  }
+
+  // 共享元素（票 10）：卡片 → 头像。
+  // 状态清空一律挪进 update()：清空会把卡片内容改成空壳（高度当场变），放在 start()
+  // 之前会被拍进**旧**快照——「收回头像」会变成「卡片先自己塌掉再收回」。
+  // 支持路径上卡片在 update() 里同步卸载（Vue 在没有 css 过渡时立即摘），
+  // 所以截新图时它已经不在文档里，「卡片收回头像」不会留一个原地鬼影。
+  profileCardViewTransition.value = runSharedTransition({
+    markOld: () => nameSharedElement(cardElement),
+    update: async () => {
+      resetCard()
+    },
+    markNew: () => nameSharedElement(avatar),
+    settle: () => {
+      profileCardViewTransition.value = false
+    },
+  }, { start })
 }
 
 function openMemberCard(user: User, trigger: HTMLElement, x: number, y: number, onClose: () => void) {
@@ -841,7 +910,11 @@ function closeChangelog() {
       </Transition>
     </Teleport>
     <Teleport to="body">
-      <Transition name="motion-popover" appear>
+      <!-- 共享元素（票 10）：支持视图转场时由它接管这次开合的动效，Vue 的进出场关掉
+           （:css="false"）——否则进场第一帧的 opacity 0 会被拍进新快照。
+           不支持与减少动态效果的路径上 profileCardViewTransition 恒为 false，
+           motion-popover 普通过渡原样保留。 -->
+      <Transition name="motion-popover" appear :css="!profileCardViewTransition">
         <ProfileCard
           v-if="profileCard"
           :key="profileCard.userId"
