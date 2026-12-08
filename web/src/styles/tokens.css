@@ -222,6 +222,85 @@
   --toggle-on-bg: #d4f0dd;
 }
 
+/* 灰色（票 02 / ADR-0054）：重构前那套暗色的**冻结快照**。它是照片，不是分支——
+   此后配色演进只发生在新配色（亮色 / 黑色）上，灰色不跟随任何一次调色。
+   全部取值的权威来源是 `git show 0c6f461^:web/src/styles/tokens.css`
+   （0c6f461 是 2026-12-07 那次面阶压深的重构提交，那是它之前的最后一份快照）；
+   以后有人质疑某个值，回查这条命令即可，不必猜。
+   与另外两块一样**完整重复声明全部 45 个 token**，不依赖跨块回退。
+   ⚠️ 这一块**不承诺 AA**：弱化色 3.38:1、离线成员行 1.91:1 是有意带回的旧版观感
+   （ADR-0054：保真优先于可访问性；灰色是显式可选项、不是默认值，设置页旁边就写着对比度提示）。
+   别来「顺手优化」——把弱化色提到 AA，得到的是既不是旧版也不是新版的第三种配色，
+   e2e 里钉住的那几个代表值也会立刻红。 */
+[data-theme="gray"] {
+  color-scheme: dark;
+  /* 面阶（由深到浅）：rail → 凹陷面 → 侧栏 → 表头 → 主区 → 浮层。整条链就是重构前那套中间调灰阶。 */
+  --rail: #17181a;
+  --sidebar: #2b2d31;
+  --main: #313338;
+  /* 已知偏差①（输入区）：今天 --inset 被**成员栏 / 输入区 / 连接卡片**三处消费，
+     旧版对应 --sidebar #2b2d31 / --elevated #383a40 / --surface #232428 三个不同值，这里只能取一个。
+     取 #2b2d31：最大面积（成员栏）完整复刻旧观感，且成员行悬停 #35373c 仍比它亮——
+     「悬停比静止底更亮」的方向保住。代价是输入区比旧版暗，但它仍然读作「陷进去」。 */
+  --inset: #2b2d31;
+  /* 旧表头没有自己的底色，压在 --main 上；这里取主区色，让两个 49px 表头并排时都有底。 */
+  --header: #313338;
+  --panel: #232428;
+  --elevated: #383a40;
+  --input: #1e1f22;
+  /* 旧版的 --hover 本身就是**实色**，灰色照旧——不是叠色。 */
+  --hover: #35373c;
+  /* 自带不透明底的元素专用（语义见黑色块同名 token）：旧版只有一个 #35373c，这里两块都用它。 */
+  --hover-solid: #35373c;
+  --active: #404249;
+  /* rail 内部分隔线：旧版 .rail-divider / .rail-account 用的就是 --active。 */
+  --rail-line: #404249;
+  --line: #3f4147;
+  /* ⚠️ 这一块里的 --hairline 是**实色**，另两块是叠色（rgba(...)）。别按叠色处理，
+     也别为了「三块统一」把它改回 rgba——旧版没有发丝线，取的是最弱一档 --border-soft #1f2023。 */
+  --hairline: #1f2023;
+  --text: #f2f3f5;
+  --muted: #b5bac1;
+  --faint: #80848e;
+  /* 旧 --green；--on-success 取旧 .call-action 写死的白。 */
+  --success: #23a559;
+  --on-success: #ffffff;
+  /* 已知偏差②（离线成员行）：旧版是整行 opacity: .48（连头像和徽记一起压暗），现在只降文字色。
+     取旧 --faint #80848e 近似，不再整行降透明度——整行降透明度是上一轮明确修掉的 UI 优化，
+     不在回退范围。 */
+  --offline-fg: #80848e;
+  --yellow: #f0b232;
+  /* 旧 .call-action.muted 写死的深墨。 */
+  --on-warning: #1a1a1a;
+  --red: #da373c;
+  --red-hover: #a1282c;
+  --surface: #232428;
+  --tab-bar: #292a2e;
+  --auth-border: #111214;
+  --border-strong: #17181b;
+  --border-input: #1b1c1f;
+  --scrollbar: #4e5058;
+  --danger-fg: #ff7a7e;
+  /* 已知偏差③（强调蓝）：旧版 --link-fg / --code-fg / --role-blue 三个蓝上一轮已收敛成一个 --accent-2。
+     灰色取旧 --link-fg #9aa4ff，因此旧版的代码色 #aeb5ff 与角色蓝 #6ea6e8 在灰色下不再出现。 */
+  --accent-2: #9aa4ff;
+  --faint-icon: #5b5d64;
+  --warning-bg: #3a3324;
+  --range-thumb-center: #f2f3f5;
+  --invite-active-fg: #66d994;
+  --invite-active-bg: #254b37;
+  --invite-exhausted-fg: #f4c35d;
+  --invite-exhausted-bg: #4e4228;
+  --invite-expired-fg: #c5c7cc;
+  --invite-expired-bg: #45464b;
+  /* 连接卡片三件套与「开关已开启」的淡底：旧版没有这两个语义，没有「旧观感」可还原，
+     **保留当前黑色下的值**（不放进回退范围）。 */
+  --connection-card-bg: #182623;
+  --connection-card-border: #1a3028;
+  --connection-card-fg: #3ddb84;
+  --toggle-on-bg: #1e3a2a;
+}
+
 [data-accent="indigo"] {
   --brand: #5865f2;
   --brand-hover: #4752c4;
