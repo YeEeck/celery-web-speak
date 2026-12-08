@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Crown, ShieldCheck, MicOff, MessageSquareOff, Ban, Phone, Hand } from '@lucide/vue'
+import { Crown, ShieldCheck, MicOff, MessageSquareOff, Ban, Phone, Pointer } from '@lucide/vue'
 import type { PresenceStatus, User, UserProfile } from '../types'
 import { pokeUser } from '../api'
 import { voiceLevelColorProgressPercent } from '../utils/voice-level'
@@ -242,13 +242,14 @@ function remainingBan(member: User): string {
 
     <div v-if="callable" class="profile-card-call-row">
       <button
-        class="profile-card-call-button"
+        class="profile-card-call-button primary"
         type="button"
         title="语音通话"
         aria-label="语音通话"
         @click="startCall"
       >
         <Phone :size="16" />
+        <span>语音通话</span>
       </button>
       <button
         v-if="pokeable"
@@ -261,7 +262,7 @@ function remainingBan(member: User): string {
         @click="poke"
       >
         <span v-if="pokeDone">已戳</span>
-        <Hand v-else :size="16" />
+        <Pointer v-else :size="16" />
       </button>
       <CallBlockMenu :user-id="props.userId" />
     </div>

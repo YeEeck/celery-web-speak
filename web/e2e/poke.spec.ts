@@ -43,6 +43,26 @@ test('同服成员卡片戳一下后对端出现提示', async ({ browser, reque
     const profileCard = initiatorPage.getByRole('dialog', { name: `${targetName}的个人信息卡片` })
     const pokeButton = profileCard.getByRole('button', { name: '戳一下' })
     await expect(pokeButton).toBeVisible()
+
+    // 动作行的主次分工（ADR-0053）：语音通话吃满整行的主按钮，戳一下与呼叫屏蔽是行右
+    // 两颗等高的 32px 小按钮，没有「…」溢出菜单。这里只钉几何关系，不钉具体像素。
+    const callButton = profileCard.getByRole('button', { name: '语音通话' })
+    const blockButton = profileCard.getByRole('button', { name: '呼叫屏蔽' })
+    await expect(callButton).toContainText('语音通话')
+    const [callBox, pokeBox, blockBox] = await Promise.all([
+      callButton.boundingBox(),
+      pokeButton.boundingBox(),
+      blockButton.boundingBox(),
+    ])
+    if (!callBox || !pokeBox || !blockBox) throw new Error('动作行按钮缺少几何信息')
+    expect(callBox.width, '主按钮应吃满行宽，远宽于小按钮').toBeGreaterThan(pokeBox.width * 2)
+    expect(pokeBox.x, '戳一下应在主按钮右侧').toBeGreaterThan(callBox.x + callBox.width - 1)
+    expect(blockBox.x, '呼叫屏蔽应在戳一下右侧').toBeGreaterThan(pokeBox.x + pokeBox.width - 1)
+    expect(pokeBox.width, '两颗小按钮应同宽').toBeCloseTo(blockBox.width, 0)
+    expect(pokeBox.width, '小按钮应为 32px 宽').toBeCloseTo(32, 0)
+    expect(callBox.height, '主按钮应与小按钮等高').toBeCloseTo(pokeBox.height, 0)
+    await expect(profileCard.locator('.profile-card-call-row button'), '动作行只应有三颗按钮').toHaveCount(3)
+
     await pokeButton.click()
 
     await expect(profileCard.getByRole('button', { name: '已戳' })).toBeDisabled()
