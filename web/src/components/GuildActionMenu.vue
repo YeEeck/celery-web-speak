@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Gauge, LogOut, ServerCog } from '@lucide/vue'
 import type { GuildSummary } from '../types'
+import { layoutBoxOf } from '../utils/layout-box'
 
 const props = defineProps<{
   guild: GuildSummary
@@ -72,9 +73,8 @@ onMounted(async () => {
   window.addEventListener('resize', closeOnViewportChange)
   window.addEventListener('scroll', closeOnViewportChange, true)
   await nextTick()
-  // 进场过渡会给根元素套 scale，getBoundingClientRect() 量到的是缩放后的盒子，
-  // 定位要的是布局盒子 —— 用 offsetWidth/offsetHeight（不受 transform 影响）。
-  const bounds = menu.value ? { width: menu.value.offsetWidth, height: menu.value.offsetHeight } : null
+  // 布局盒子而不是 rect：进场过渡的 scale 会让 rect 量到缩放后的尺寸（见 utils/layout-box.ts）。
+  const bounds = layoutBoxOf(menu.value)
   if (!bounds) return
   const margin = 8
   const proposedLeft = props.align === 'end' ? props.x - bounds.width : props.x

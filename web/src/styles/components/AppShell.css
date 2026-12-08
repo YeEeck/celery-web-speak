@@ -14,11 +14,6 @@
   .app-shell.members-collapsed {
     transition: none;
   }
-  /* 抽屉是元素宽度的整段滑入（keyframes 里的 translateX(100%)，token 换不掉）。
-     减少动态效果下改成纯淡入：同名 keyframes 重写成只改透明度，引用处一条都不用动。 */
-  @keyframes motion-drawer-right-static-in {
-    from { opacity: 0; }
-  }
 }
 .app-shell > .member-list { min-width: 0; opacity: 1; transition: opacity var(--motion-float) var(--motion-ease-out), visibility 0s linear; }
 /* 成员栏收起后轨道宽 0，成员栏自身的 padding 会溢出到视口外；显式撤掉左缘发丝线，不留悬空的线。 */

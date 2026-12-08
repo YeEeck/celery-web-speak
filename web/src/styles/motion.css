@@ -280,10 +280,6 @@
   50% { opacity: 1; }
 }
 
-@keyframes motion-fade-in {
-  from { opacity: 0; }
-}
-
 @keyframes motion-scrim-static-in {
   from { opacity: 0; }
 }
