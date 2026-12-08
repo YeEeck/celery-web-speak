@@ -142,11 +142,14 @@ onBeforeUnmount(() => {
       <span v-if="issue" class="form-error">{{ issue }}</span>
     </div>
   </div>
-  <span v-if="block" class="profile-card-pill call-blocked-state">
-    <Ban :size="14" />
-    <span v-if="block.kind === 'temporary'">
-      已屏蔽呼叫 · {{ formatCallBlockCountdown(remainingMs ?? 0) }} 后解除
+  <!-- 行容器整行占位，让 pill 落到动作行下方单独一行；pill 自身仍按内容宽度渲染。 -->
+  <div v-if="block" class="profile-card-call-pill-line">
+    <span class="profile-card-pill call-blocked-state">
+      <Ban :size="14" />
+      <span v-if="block.kind === 'temporary'">
+        已屏蔽呼叫 · {{ formatCallBlockCountdown(remainingMs ?? 0) }} 后解除
+      </span>
+      <span v-else>已屏蔽呼叫 · 永久</span>
     </span>
-    <span v-else>已屏蔽呼叫 · 永久</span>
-  </span>
+  </div>
 </template>
