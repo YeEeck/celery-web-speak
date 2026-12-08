@@ -2220,6 +2220,22 @@ test('消息按本地自然日显示日期分隔线并在零点更新', async ({
   await expect(page.getByRole('separator', { name: dates.yesterdayAfterMidnightLabel })).toHaveCount(1)
 })
 
+test('成员栏在线成员名走正文色，@handle 仍弱化', async ({ page, isMobile }) => {
+  if (isMobile) {
+    await page.getByRole('button', { name: /成员列表/ }).click()
+    await expect(page.locator('.member-list.drawer')).toBeVisible()
+  }
+  const list = isMobile ? page.locator('.member-list.drawer') : page.locator('.app-shell > .member-list')
+  const onlineRow = list.locator('section').filter({ has: page.getByRole('heading', { name: /^在线/ }) }).locator('.member-row').first()
+  await expect(onlineRow).toBeVisible()
+  await expect(onlineRow.locator('strong')).toHaveCSS('color', 'rgb(242, 243, 245)')
+  await expect(onlineRow.locator('small')).toHaveCSS('color', 'rgb(181, 186, 193)')
+
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+  await expect(onlineRow.locator('strong')).toHaveCSS('color', 'rgb(27, 29, 34)')
+  await expect(onlineRow.locator('small')).toHaveCSS('color', 'rgb(89, 97, 98)')
+})
+
 test('成员列表按钮在桌面和中等宽度均可切换面板', async ({ page, isMobile }) => {
   test.skip(isMobile, '由桌面项目覆盖宽屏和中等宽度布局')
   const memberButton = page.getByRole('button', { name: /成员列表/ })
