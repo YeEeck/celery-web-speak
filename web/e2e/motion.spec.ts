@@ -1990,7 +1990,10 @@ test.describe('悬停与状态硬切补全（票 06）', () => {
 
   // 真实页面上的几何复核：点第二个文字频道，两个行盒与竖条几何都不动。
   // 注入探针能证明 CSS 形状不变，这一条证明真实 DOM 上点选也不会引起重排。
-  test('A4 真实频道行：切换选中不改变行盒宽度与竖条几何', async ({ page }) => {
+  test('A4 真实频道行：切换选中不改变行盒宽度与竖条几何', async ({ page, isMobile }) => {
+    // 移动端频道行在抽屉里（不打开就不可见），而抽屉的开合本身会改变行盒几何——
+    // 那测的是抽屉不是竖条。这条用例只覆盖桌面常驻的频道栏，与本节其他用例同一原则。
+    test.skip(isMobile, '频道栏在移动端是抽屉，行不常驻可见')
     await page.goto('/')
     await page.getByLabel('登录名').fill(username)
     await page.getByLabel('密码').fill(password)
