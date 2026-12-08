@@ -1739,6 +1739,15 @@ test('主题模式与强调色持久化到浏览器', async ({ page, isMobile })
   await openUserSettings(page)
   await page.getByRole('button', { name: '主题', exact: true }).click()
 
+  // 三档只剩亮 / 灰 / 黑：旧的第三档已从界面删除。
+  const modeCards = page.locator('.theme-mode-group button')
+  await expect(modeCards).toHaveText(['亮色', '灰色', '黑色'])
+
+  // 灰色卡下方的对比度提示：就在三张卡之后、「强调色」之前，用的是既有 profile-hint。
+  const grayHint = page.locator('.profile-hint', { hasText: '灰色保留重构前的色值，部分文字对比度低于当前版本。' })
+  await expect(grayHint).toBeVisible()
+  expect(await grayHint.evaluate((element) => element.previousElementSibling?.className)).toBe('theme-mode-group')
+
   await page.getByRole('button', { name: '亮色', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.theme.mode'))).toBe('light')
@@ -1747,8 +1756,23 @@ test('主题模式与强调色持久化到浏览器', async ({ page, isMobile })
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'green')
   await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.theme.accent'))).toBe('green')
 
-  await page.getByRole('button', { name: '暗色', exact: true }).click()
+  // 灰色也是点完立即生效，且和另外两档存进同一个键。
+  await page.getByRole('button', { name: '灰色', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'gray')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.theme.mode'))).toBe('gray')
+
+  // 刷新后仍是灰色：选择存在当前浏览器里。
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '文字聊天', exact: true })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'gray')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.theme.mode'))).toBe('gray')
+
+  // 灰色是第三块完整快照，不做叠加：切回黑色时 data-theme 与存储都回到 dark，没有残留。
+  await openUserSettings(page)
+  await page.getByRole('button', { name: '主题', exact: true }).click()
+  await page.getByRole('button', { name: '黑色', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.theme.mode'))).toBe('dark')
 })
 
 test('灰色外观模式回到重构前的灰阶', async ({ page, isMobile }) => {
@@ -1796,6 +1820,62 @@ test('灰色外观模式回到重构前的灰阶', async ({ page, isMobile }) =>
 
   // 收尾切回黑色，避免污染后续用例。
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+})
+
+// 票 03：外观模式收敛成亮 / 灰 / 黑三档后，存储里留下来的旧值（已删除的第三档，以及任何
+// 不认识的值）在首次加载时按当时的系统偏好定型一次并写回存储，此后不再跟随。
+// 断言只读 data-theme 与 localStorage；已删除档位的字面量只在迁移实现与这两处预置里出现。
+const DELETED_MODE = 'system'
+const UNKNOWN_SAVED_MODE = 'purple'
+
+function seedSavedMode(mode: string): void {
+  localStorage.setItem('cws.theme.mode', mode)
+}
+
+async function expectMigratedMode(page: Page, seeded: string, expected: 'light' | 'dark'): Promise<void> {
+  // 预置必须落在应用脚本之前：theme store 在 main.ts 里一挂载就定型。
+  await page.addInitScript(seedSavedMode, seeded)
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', expected)
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.theme.mode'))).toBe(expected)
+}
+
+test('外观模式存量迁移：已删除的第三档按当时偏好定向亮色或黑色', async ({ page, isMobile }) => {
+  // 环境默认的 prefers-color-scheme 是亮色，不显式模拟的话「落黑色」根本测不出来。
+  // emulateMedia 要在 reload 之前设好，否则首屏已经按别的偏好定型过了。
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expectMigratedMode(page, DELETED_MODE, 'dark')
+
+  // 定型后不再跟随：系统偏好当场切成亮色，不重载也不该改档（没有任何地方还监听 change）。
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+
+  // 重载也一样：存储里已经是定型后的 dark，系统是亮色也不会翻过去。
+  // 再预置一次 system 会把重载变成又一轮迁移，所以这里明确预置定型后的值。
+  await expectMigratedMode(page, 'dark', 'dark')
+
+  // 亮侧：系统偏好亮色时，旧的 system 定型成 light 并写回存储。
+  await expectMigratedMode(page, DELETED_MODE, 'light')
+})
+
+test('外观模式存量迁移：未知值按同一条规则定型，不抛错也不留脏值', async ({ page, isMobile }) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text())
+  })
+
+  // 未知值与旧的 system 走同一条定型规则（ADR-0054「任何不认识的值」）：
+  // 系统是暗色 → 默认黑色，系统是亮色 → 亮色。两条都钉，免得「未知值」这条路径
+  // 某天被悄悄改成「一律黑色」而没人发现。两种情况存储都被就地改写，purple 不留在里面。
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expectMigratedMode(page, UNKNOWN_SAVED_MODE, 'dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expectMigratedMode(page, UNKNOWN_SAVED_MODE, 'light')
+
+  expect(pageErrors, '未知值不应抛运行时错误').toEqual([])
+  expect(consoleErrors, '未知值不应在控制台报错').toEqual([])
 })
 
 test('音频处理与静音说话提醒开关持久化到浏览器', async ({ page, isMobile }) => {
