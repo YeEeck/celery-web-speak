@@ -2572,10 +2572,13 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
       })
       expect(animation.name).toBe('motion-drawer-right-static-in')
       expect(animation.timing.startsWith('linear('), '抽屉不套弹簧（300px 时 subtle 也超 4px）').toBe(false)
-      expect(animation.duration).toBe('0.22s')
+      // 生产构建会把它压成 ".22s"，dev server 是 "0.22s"：比毫秒数，不比字符串。
+      expect(parseDurationMs(animation.duration), '抽屉仍是 --motion-spatial 的 220ms').toBeCloseTo(220, 1)
       const frames = await readKeyframes(page, 'motion-drawer-right-static-in')
       const from = frames.find((frame) => frame.keyText === 'from') ?? frames[0]
-      expect(from.transform, '抽屉整宽滑入').toBe('translateX(100%)')
+      // 压缩器会把 translateX(100%) 改写成等价的 translate(100%)，两者都是「整宽右移」。
+      // 断言语义（X 方向整宽）而不是某一种写法。
+      expect(from.transform, '抽屉整宽滑入').toMatch(/^translate(X|3d)?\(100%(, 0)?(%|px)?(, 0)?\)$|^translate\(100%\)$/)
     })
   })
 })
@@ -3670,6 +3673,16 @@ type SnapTraceWindow = Window & {
 
 const SHARED_NAME = 'motion-shared-avatar'
 
+// 计算样式的时长是**序列化字符串**，不同构建写法不同：dev server 给 "0.22s"，
+// 生产构建（压缩器）给 ".22s"；毫秒写法同理（"220ms" 也可能被压成别的形式）。
+// 比较时长一律先换成毫秒数，别把某一种构建的字符串当契约。
+function parseDurationMs(value: string): number {
+  const text = value.trim()
+  const number = Number.parseFloat(text)
+  if (!Number.isFinite(number)) return Number.NaN
+  return text.endsWith('ms') ? number : number * 1000
+}
+
 // 统计所有带某个 view-transition-name 的元素。用计算样式而不是内联样式：
 // 以后若有人改用类名挂标识，这条判据照样成立。
 async function countNamedElements(page: Page, name: string): Promise<number> {
@@ -3951,9 +3964,11 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
     }, SHARED_NAME)
     expect(reading, '成员列表里应能找到头像').not.toBeNull()
     // --motion-spatial 是 220ms；UA 默认是 250ms，读得出来就说明真的是我们的 token。
+    // 时长按「毫秒数」比较，不按字符串：生产构建（vite/rolldown 压缩）会把 220ms 写成
+    // .22s，开发服务器写的是 0.22s —— 钉字符串会让同一条断言只在其中一种构建上成立。
     expect(reading!.tokens.spatial).toBe('220ms')
-    expect(reading!.groupDuration, '共享元素组动画时长应取 --motion-spatial').toBe('0.22s')
-    expect(reading!.oldDuration, '快照淡变的时长也应取 --motion-spatial').toBe('0.22s')
+    expect(parseDurationMs(reading!.groupDuration), '共享元素组动画时长应取 --motion-spatial').toBeCloseTo(220, 1)
+    expect(parseDurationMs(reading!.oldDuration), '快照淡变的时长也应取 --motion-spatial').toBeCloseTo(220, 1)
     // 大位移面只用不过冲曲线：--motion-ease-out 是 cubic-bezier，不是弹簧。
     expect(reading!.tokens.easeOut.startsWith('cubic-bezier'), '大位移面不该套弹簧').toBe(true)
     expect(reading!.groupTiming).not.toContain('linear(')
