@@ -26,6 +26,8 @@ const props = defineProps<{
   y: number
   trigger: HTMLElement | null
   isSelf: boolean
+  /** 卡片切换时跳过本次进场吸附：另一张卡的旧时钟不能把这张卡的弹簧推到终点。 */
+  skipEnterSnap?: boolean
 }>()
 // 第二个参数「这次关闭是不是由另一个可交互控件上的 pointerdown 触发的」。
 // 它不只是信息：在 pointerdown 里同步调 document.startViewTransition() 会让浏览器
@@ -203,11 +205,13 @@ function remainingBan(member: User): string {
 
 <template>
   <!-- data-motion-key 让吸附时钟按用户分账（见 utils/motion-snap.ts）：切换成另一个人的卡时，
-       旧卡的退场不会把新卡的弹簧吸附掉；同一张卡快速重开仍复用同一个键。 -->
+       旧卡的退场不会把新卡的弹簧吸附掉；同一张卡快速重开仍复用同一个键。
+       data-motion-skip-snap 只在卡片切换时出现，让这张卡本次的进场不被自己的旧时钟吸附。 -->
   <section
     ref="panel"
     class="profile-card"
     :data-motion-key="'profile-card:' + userId"
+    :data-motion-skip-snap="skipEnterSnap ? '' : undefined"
     :class="[originClass, { positioned }]"
     :style="{ left: `${left}px`, top: `${top}px` }"
     role="dialog"

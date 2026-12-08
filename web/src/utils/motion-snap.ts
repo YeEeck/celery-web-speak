@@ -20,7 +20,8 @@
 // 的 motion-* 过渡类（motion-popover-enter-active / motion-toast-move / ...），
 // 去掉 enter/leave/move 后缀后归并成一个键。这正是票 01–07 一直在用的那套词汇。
 // 同一个面里会换内容的实例（资料卡按用户）再挂 data-motion-key 分账：旧卡的退场
-// 不能被当成同一控件的连点，去把另一张新卡的进场吸附掉。
+// 不能被当成同一控件的连点，去把另一张新卡的进场吸附掉。卡片切换的那次进场还挂
+// data-motion-skip-snap：不同卡片之间不是「连点同一控件」，本次进场不该被旧时钟吸附。
 // 面的归属在 transitionrun 那一刻就记下来（见下）：Vue 会在过渡结束时先摘掉类再让
 // transitionend 冒出来，届时按类名反查只会拿到 null。
 //
@@ -82,6 +83,16 @@ const MOVE_CLASS = /^motion-(.+)-move$/
 
 /** 同一动效面内区分逻辑实例的键；挂在动效根节点上，只对需要分账的面生效。 */
 const MOTION_KEY_ATTRIBUTE = 'data-motion-key'
+
+/** 只在进场过渡上生效的免吸附标记；用于「换了一张新卡」这类不应吸附的切换。 */
+const SKIP_SNAP_ATTRIBUTE = 'data-motion-skip-snap'
+
+const ENTER_TRANSITION_CLASS = /(?:^|\s)motion-.+-enter-(?:active|from|to)(?:\s|$)/
+
+/** Vue 的进场过渡类（任意动效面）。 */
+export function isEnterTransitionClass(className: string): boolean {
+  return ENTER_TRANSITION_CLASS.test(className)
+}
 
 /** 从一个元素的类名里取动效面；不是过渡类则返回 null。 */
 export function motionFamily(className: string): string | null {
@@ -192,10 +203,14 @@ export function createMotionSnap() {
       const family = nearestMotionFace(target)
       if (family === null) return
       familyOf.set(target, family)
+      // 卡片切换的进场带 data-motion-skip-snap：本次跳过吸附，但后面照样记结束时刻，
+      // 让这张卡自己的快速关闭仍按原规则吸附。
+      const className = target.getAttribute('class') ?? ''
+      const skipEnterSnap = isEnterTransitionClass(className) && target.closest(`[${SKIP_SNAP_ATTRIBUTE}]`) !== null
       // 判据只有一条：上一次位移/缩放动效「结束」在 200ms 内（还没结束当然也算）。
       // 这正是规格说的「用过渡结束的时间戳判断，不轮询」。
       const previous = lastEnded.get(family) ?? 0
-      if (shouldSnap(previous, performance.now())) snapRunningTransitions(target)
+      if (!skipEnterSnap && shouldSnap(previous, performance.now())) snapRunningTransitions(target)
       return
     }
 

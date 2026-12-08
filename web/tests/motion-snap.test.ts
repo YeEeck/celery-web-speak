@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SNAP_WINDOW_MS, isSnappedProperty, isTrackedProperty, motionFace, motionFamily, shouldSnap } from '../src/utils/motion-snap.ts'
+import { SNAP_WINDOW_MS, isEnterTransitionClass, isSnappedProperty, isTrackedProperty, motionFace, motionFamily, shouldSnap } from '../src/utils/motion-snap.ts'
 
 // 吸附的判定是纯数据契约。两个可测的缝：
 //   1. shouldSnap —— 200ms 窗口（规格原文，不是调参）；
@@ -50,6 +50,15 @@ test('动效家族从 Vue 的过渡类里取，进出场与归位归并到同一
   assert.equal(motionFamily('motion-modal-enter-active'), 'motion-modal')
   assert.equal(motionFamily('motion-list-move'), 'motion-list')
   assert.equal(motionFamily('motion-roster-enter-active'), 'motion-roster')
+})
+
+test('只有进场过渡会被 data-motion-skip-snap 豁免，退场仍按原规则吸附', () => {
+  assert.equal(isEnterTransitionClass('profile-card motion-popover-enter-active'), true)
+  assert.equal(isEnterTransitionClass('profile-card motion-popover-enter-from motion-popover-enter-active'), true)
+  assert.equal(isEnterTransitionClass('profile-card motion-popover-enter-to motion-popover-enter-active'), true)
+  assert.equal(isEnterTransitionClass('profile-card motion-popover-leave-active motion-popover-leave-to'), false)
+  assert.equal(isEnterTransitionClass('motion-toast-move'), false)
+  assert.equal(isEnterTransitionClass('account-trigger'), false)
 })
 
 test('同一动效面可以按实例分账：不同资料卡不共享吸附窗口', () => {
