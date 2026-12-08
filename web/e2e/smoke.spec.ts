@@ -1751,6 +1751,53 @@ test('主题模式与强调色持久化到浏览器', async ({ page, isMobile })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
+test('灰色外观模式回到重构前的灰阶', async ({ page, isMobile }) => {
+  // 灰色（票 02）：不依赖设置页——这一票灰色还没进设置页，只能直接设 attribute，
+  // 手法与既有「直接设 data-theme」的用例一致。断言全部是计算样式；
+  // 颜色都有 --motion-float 过渡，必须轮询到终值，不能读一次中间值。
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'gray'))
+
+  // 灰色块声明 color-scheme: dark：原生控件与滚动条走暗色。
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+
+  const backgroundOf = (selector: string) => page.locator(selector).first()
+    .evaluate((element) => getComputedStyle(element).backgroundColor)
+  const colorOf = (selector: string) => page.locator(selector).first()
+    .evaluate((element) => getComputedStyle(element).color)
+
+  // 四个面的面阶回到旧灰阶：rail #17181a、主区 #313338（侧栏 #2b2d31 是同一条链上的下一档）。
+  await expect.poll(() => backgroundOf('.guild-rail')).toBe('rgb(23, 24, 26)')
+  await expect.poll(() => backgroundOf('.chat-pane')).toBe('rgb(49, 51, 56)')
+
+  // 正文、弱化色、成功色取旧值：#f2f3f5 / #80848e / #23a559。
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).color)).toBe('rgb(242, 243, 245)')
+  await expect.poll(() => colorOf('.chat-header .muted-icon')).toBe('rgb(128, 132, 142)')
+  await expect.poll(() => colorOf('.icon-button.toggle-on')).toBe('rgb(35, 165, 89)')
+
+  // 滚动条回到旧版可见度 #4e5058。读的是 ::-webkit-scrollbar-thumb 的计算样式，不是 token 本身。
+  // 先把指针移开再读：登录按钮点完之后指针正好落在 .message-list 上，会命中 base.css 的
+  // *::-webkit-scrollbar-thumb:hover { background: var(--faint) }，读到的是悬停色而不是静止色。
+  await page.mouse.move(0, 0)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.message-list')!, '::-webkit-scrollbar-thumb').backgroundColor))
+    .toBe('rgb(78, 80, 88)')
+
+  // 悬停在灰色下是**实色** #35373c，不是叠色（旧版 --hover 本身就是实色）。
+  // 这一条同时钉住「悬停方向仍然是变亮」：#35373c 比主区 #313338 亮。
+  // 悬停需要指针设备，移动端项目跳过这一条（与既有 hover 用例的处理一致）。
+  if (!isMobile) {
+    const message = `灰色悬停检查 ${Date.now()}`
+    await page.getByPlaceholder('发送消息到 #文字聊天').fill(message)
+    await page.getByTitle('发送消息').click()
+    const row = page.locator('.message-row').filter({ hasText: message })
+    await expect(row).toBeVisible()
+    await row.hover()
+    await expect.poll(() => row.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(53, 55, 60)')
+  }
+
+  // 收尾切回黑色，避免污染后续用例。
+  await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+})
+
 test('音频处理与静音说话提醒开关持久化到浏览器', async ({ page, isMobile }) => {
   await openUserSettings(page)
   await page.getByRole('button', { name: '音频', exact: true }).click()
