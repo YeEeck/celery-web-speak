@@ -18,7 +18,7 @@
 
 /* 进场：位移 8px + 缩放 96%（票 07）。旧值 5px + 98% 在 160ms 内跑完，低于感知阈值。
    过冲自查：8 × 8.3% = 0.66px ≤ 4px，用默认档 snappy。
-   退场不套弹簧：仍是 --motion-exit-float + --motion-ease-in（120ms，比进场快）。 */
+   退场不套弹簧：仍是 --motion-exit-float + --motion-exit-ease（120ms，比进场快）。 */
 .motion-popover-enter-active {
   transform-origin: top center;
   transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
@@ -27,7 +27,7 @@
 .motion-popover-leave-active {
   transform-origin: top center;
   pointer-events: none;
-  transition: opacity var(--motion-exit-float) var(--motion-ease-in), transform var(--motion-exit-float) var(--motion-ease-in);
+  transition: opacity var(--motion-exit-float) var(--motion-exit-ease), transform var(--motion-exit-float) var(--motion-exit-ease);
 }
 
 .motion-popover-enter-from,
@@ -62,17 +62,17 @@
 .motion-modal-leave-active {
   pointer-events: none;
   transition-duration: var(--motion-exit-spatial);
-  transition-timing-function: var(--motion-ease-in);
+  transition-timing-function: var(--motion-exit-ease);
 }
 
 /* 面板进场：位移 16px + 缩放 96%（票 07，旧值 8px + 98.5%）。
-   16 × 8.3% = 1.33px ≤ 4px，snappy。退场 160ms、ease-in，不套弹簧。 */
+   16 × 8.3% = 1.33px ≤ 4px，snappy。退场 160ms、ease-out，不套弹簧。 */
 .motion-modal-enter-active > :is(section, div) {
   transition: opacity var(--motion-spatial) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
 }
 
 .motion-modal-leave-active > :is(section, div) {
-  transition: opacity var(--motion-exit-spatial) var(--motion-ease-in), transform var(--motion-exit-spatial) var(--motion-ease-in);
+  transition: opacity var(--motion-exit-spatial) var(--motion-exit-ease), transform var(--motion-exit-spatial) var(--motion-exit-ease);
 }
 
 /* 背板的透明起点/终点必须连带 `-active` 一起写，才有足够特异性压过组件样式表里的
@@ -101,7 +101,7 @@
 .motion-scrim-leave-active {
   pointer-events: none;
   transition-duration: var(--motion-exit-spatial);
-  transition-timing-function: var(--motion-ease-in);
+  transition-timing-function: var(--motion-exit-ease);
 }
 
 .motion-scrim-enter-from,
@@ -120,7 +120,7 @@
    退场沿同一方向返回（-12px），与进场方向一致。
    过冲自查：12 × 8.3% = 1.0px ≤ 4px，snappy。
    -move（增删后其余项归位）不套弹簧：它位移可能远超 16px（关掉栈顶那条时其余项要挪两格），
-   套 snappy 会直接越过 4px 封顶。退场沿用 exit-float + ease-in。 */
+   套 snappy 会直接越过 4px 封顶。退场沿用 exit-float + ease-out。 */
 .motion-toast-enter-active {
   transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
 }
@@ -132,7 +132,7 @@
 
 .motion-toast-leave-active {
   transition-duration: var(--motion-exit-float);
-  transition-timing-function: var(--motion-ease-in);
+  transition-timing-function: var(--motion-exit-ease);
 }
 
 /* 离场项脱流。这两条必须带上栈前缀才有足够特异性：.action-toast 自己写着
@@ -174,7 +174,7 @@
 /* 普通列表（服务器、频道、成员、邀请码）：位移 4px → 8px（票 07）+ snappy 进场。
    过冲自查：8 × 8.3% = 0.66px ≤ 4px。
    -move 不套弹簧：归位位移可以是好几格（远超 16px），套 snappy 会直接越封顶。
-   退场沿用 exit-float + ease-in（不套弹簧）。 */
+   退场沿用 exit-float + ease-out（不套弹簧）。 */
 .motion-list-enter-active {
   transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
 }
@@ -187,7 +187,7 @@
 .motion-list-leave-active {
   pointer-events: none;
   transition-duration: var(--motion-exit-float);
-  transition-timing-function: var(--motion-ease-in);
+  transition-timing-function: var(--motion-exit-ease);
 }
 
 .motion-list-enter-from,

@@ -22,7 +22,9 @@
   --motion-exit-float: 120ms;
   --motion-exit-spatial: 160ms;
   --motion-ease-out: cubic-bezier(.2, .8, .2, 1);
-  --motion-ease-in: cubic-bezier(.4, 0, 1, 1);
+  /* 退场缓动（票 13）：与 ease-out 同族但语义独立，退场比进场短。
+     不用 ease-in——缓入把位移堆在 120–160ms 退场的末段，读作「先顿住、最后一头栽下去」。 */
+  --motion-exit-ease: cubic-bezier(.2, .8, .2, 1);
   /* 弹簧（ADR-0052）：把欠阻尼谐振子的阶跃响应采样成一条 linear() 曲线，40 个等分点（含首尾）。
      端点强制为精确的 0 与 1——不强制的话曲线终点不落在 1，过渡收尾时会跳一下。
      过冲按**绝对像素**封顶 4px（不按百分比），所以曲线按位移量级分档而不是按语义：

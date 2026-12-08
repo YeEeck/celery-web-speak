@@ -26,6 +26,18 @@ async function expectDurationEqualsToken(page: Page, actual: string, token: stri
   expect(parseDurationMs(actual), message + '（实测 ' + actual + '；' + token + ' = ' + expected + 'ms）').toBeCloseTo(expected, 0)
 }
 
+// 读 timing token 的计算真值：把 token 套到一个探针元素上，让浏览器按标准序列化曲线。
+async function readTimingTokenValue(page: Page, token: string): Promise<string> {
+  return page.evaluate((name) => {
+    const probe = document.createElement('div')
+    probe.style.transitionTimingFunction = `var(${name})`
+    document.body.append(probe)
+    const value = getComputedStyle(probe).transitionTimingFunction
+    probe.remove()
+    return value
+  }, token)
+}
+
 const username = process.env.E2E_USERNAME ?? 'admin'
 const password = process.env.E2E_PASSWORD ?? 'admin-password-123'
 
@@ -2057,7 +2069,7 @@ test.describe('悬停与状态硬切补全（票 06）', () => {
 // 断言口径（只读计算样式与几何，不截图、不看动画帧序）：
 //   ① 进场首帧的 translateY 与 scale 落在规格表要求的量级；
 //   ② 整段进场越过终点的最大像素（过冲）≤ 4px —— 「位移 × 过冲率」的硬封顶；
-//   ③ transform 这一路是弹簧（linear(...)），退场那一路不是（cubic-bezier ease-in）。
+//   ③ transform 这一路是弹簧（linear(...)），退场那一路不是（cubic-bezier ease-out，--motion-exit-ease）。
 // 位移的符号一并钉住：规格表只给量级，方向沿用改动前的值（浮层/弹层/Toast 向下为正、
 // 列表向上为负）。写反方向会被「首帧 translateY」抓住。
 
@@ -2133,11 +2145,11 @@ type MotionLeaveCase = {
   // 不依赖任何一个具体毫秒数。
   durationToken: string
   shorterThanToken?: string
-  timing: string
+  // 退场缓动的 token 名：读页面真值比较，不抄某一档的具体曲线字符串。
+  timingToken: string
 }
 
-// 退场那一路的期望：同一组 from/to 值、exit 档时长、ease-in（cubic-bezier(0.4, 0, 1, 1)），
-// 一个弹簧都不能有。
+// 退场那一路的期望：同一组 from/to 值、exit 档时长、--motion-exit-ease，一个弹簧都不能有。
 const motionLeaveCases: MotionLeaveCase[] = [
   {
     name: '锚定浮层',
@@ -2146,7 +2158,7 @@ const motionLeaveCases: MotionLeaveCase[] = [
     scale: 0.96,
     durationToken: '--motion-exit-float',
     shorterThanToken: '--motion-dur-spring-snappy',
-    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+    timingToken: '--motion-exit-ease',
   },
   {
     name: '居中弹层',
@@ -2156,7 +2168,7 @@ const motionLeaveCases: MotionLeaveCase[] = [
     scale: 0.96,
     durationToken: '--motion-exit-spatial',
     shorterThanToken: '--motion-dur-spring-snappy',
-    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+    timingToken: '--motion-exit-ease',
   },
   {
     name: 'Toast',
@@ -2166,7 +2178,7 @@ const motionLeaveCases: MotionLeaveCase[] = [
     scale: 0.96,
     durationToken: '--motion-exit-float',
     shorterThanToken: '--motion-dur-spring-snappy',
-    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+    timingToken: '--motion-exit-ease',
   },
   {
     name: '普通列表',
@@ -2175,7 +2187,7 @@ const motionLeaveCases: MotionLeaveCase[] = [
     scale: 1,
     durationToken: '--motion-exit-float',
     shorterThanToken: '--motion-dur-spring-snappy',
-    timing: 'cubic-bezier(0.4, 0, 1, 1)',
+    timingToken: '--motion-exit-ease',
   },
   {
     name: '语音参与者列表',
@@ -2183,8 +2195,8 @@ const motionLeaveCases: MotionLeaveCase[] = [
     translateY: -4,
     scale: 1,
     durationToken: '--motion-float',
-    // 高频面整组（进出场）都保持无过冲的 ease-out，不受「退场用 ease-in」那条约束。
-    timing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+    // 高频面整组（进出场）都保持无过冲的 --motion-ease-out，不受退场专用 token 那条约束。
+    timingToken: '--motion-ease-out',
   },
 ]
 type MotionReading = {
@@ -2432,7 +2444,7 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
         expect(reading.scale).toBeCloseTo(testCase.scale, 2)
         expect(reading.opacity, testCase.name + ' 的退场终点应完全透明').toBe(0)
         expect(reading.transformTiming.startsWith('linear('), testCase.name + ' 的退场不应套弹簧').toBe(false)
-        expect(reading.transformTiming, testCase.name + ' 的退场曲线应与规格一致').toBe(testCase.timing)
+        expect(reading.transformTiming, testCase.name + ' 的退场曲线应取 ' + testCase.timingToken).toBe(await readTimingTokenValue(page, testCase.timingToken))
         await expectDurationEqualsToken(page, reading.transformDuration, testCase.durationToken, testCase.name + ' 的退场时长应取共享 token')
         if (testCase.shorterThanToken) {
           expect(
@@ -2502,13 +2514,14 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
       expect(frames[0].transformTiming.startsWith('linear('), '进场的 transform 应走弹簧').toBe(true)
       await expectDurationEqualsToken(page, frames[0].transformDuration, '--motion-dur-spring-snappy', '进场 transform 的弹簧时长应取共享 token')
 
-      // 退场：同一组 from/to 值，但走 exit 档 + ease-in，一个弹簧都不能有。
+      // 退场：同一组 from/to 值，但走 exit 档 + --motion-exit-ease，一个弹簧都不能有。
       await startMotionSampler(page, '#account-menu')
       await page.getByTitle('用户账户').click()
       await page.waitForTimeout(300)
       const leaving = (await stopMotionSampler(page)).filter(isTransitioning)
       expect(leaving.length, '应采到退场帧').toBeGreaterThan(0)
       expect(leaving.every((frame) => !frame.transformTiming.startsWith('linear(')), '退场不应套弹簧').toBe(true)
+      expect(leaving[0].transformTiming, '退场曲线应取 --motion-exit-ease').toBe(await readTimingTokenValue(page, '--motion-exit-ease'))
       await expectDurationEqualsToken(page, leaving[0].transformDuration, '--motion-exit-float', '退场时长应取 exit 的共享 token')
     })
 
