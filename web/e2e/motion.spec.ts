@@ -1,6 +1,31 @@
 import { expect, test, type BrowserContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import { createGuildMember, deletePlatformUser, firstJoinedGuildID, type TestAccount } from './api-helpers'
 
+// 计算样式的时长是**序列化字符串**，不同构建写法不同：dev server 给 "0.22s"，
+// 生产构建（压缩器）给 ".22s"；毫秒写法 "220ms" 同理。比较时长一律先换成毫秒数，
+// 别把某一种构建的字符串当契约。
+function parseDurationMs(value: string): number {
+  const text = value.trim()
+  const number = Number.parseFloat(text)
+  if (!Number.isFinite(number)) return Number.NaN
+  return text.endsWith('ms') ? number : number * 1000
+}
+
+// 规格：组件声明语义类别，不自行发明时长与缓动。所以断言「元素的时长 == 页面上的
+// token 真值」，而不是「== 某个毫秒数」：只改 token 调参不会红，组件改回硬编码才会红。
+async function readDurationTokenMs(page: Page, token: string): Promise<number> {
+  const value = await page.evaluate(
+    (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim(),
+    token,
+  )
+  return parseDurationMs(value)
+}
+
+async function expectDurationEqualsToken(page: Page, actual: string, token: string, message: string): Promise<void> {
+  const expected = await readDurationTokenMs(page, token)
+  expect(parseDurationMs(actual), message + '（实测 ' + actual + '；' + token + ' = ' + expected + 'ms）').toBeCloseTo(expected, 0)
+}
+
 const username = process.env.E2E_USERNAME ?? 'admin'
 const password = process.env.E2E_PASSWORD ?? 'admin-password-123'
 
@@ -20,8 +45,8 @@ const pressableSelectors = [
   '.voice-participant-volume-value',
 ] as const
 
-// 票面要求：按压缩放用 snappy 弹簧（405ms + linear(...)），不是线性缓动。
-const PRESS_DURATION = '0.405s'
+// 票面要求：按压缩放用 snappy 弹簧（linear(...)），不是线性缓动。具体时长取
+// --motion-dur-spring-snappy 的页面真值，不在测试里抄一份毫秒数。
 
 type PressTransition = {
   properties: string[]
@@ -92,7 +117,12 @@ test.describe('按钮按压反馈', () => {
       const reading = await readPressTransition(page, selector.slice(1))
       expect(reading.properties.join(', '), `${selector} 的过渡属性应包含 scale`).toContain('scale')
       expect(reading.scaleIndex, `${selector} 的 scale 应在 transition-property 里`).toBeGreaterThanOrEqual(0)
-      expect(reading.scaleDuration, `${selector} 的 scale 过渡时长应是 405ms`).toBe(PRESS_DURATION)
+      await expectDurationEqualsToken(
+        page,
+        reading.scaleDuration,
+        '--motion-dur-spring-snappy',
+        `${selector} 的 scale 过渡时长应取共享 token`,
+      )
       expect(reading.scaleTimingFunction.startsWith('linear('), `${selector} 的 scale 缓动应是弹簧曲线`).toBe(true)
     })
   }
@@ -101,7 +131,7 @@ test.describe('按钮按压反馈', () => {
     const reading = await readPressTransition(page, 'icon-button danger', 'control-buttons')
     expect(reading.properties.join(', ')).toContain('scale')
     expect(reading.scaleIndex).toBeGreaterThanOrEqual(0)
-    expect(reading.scaleDuration).toBe(PRESS_DURATION)
+    await expectDurationEqualsToken(page, reading.scaleDuration, '--motion-dur-spring-snappy', 'danger 变体的 scale 时长应取共享 token')
     expect(reading.scaleTimingFunction.startsWith('linear(')).toBe(true)
   })
 
@@ -374,24 +404,16 @@ async function closeAndSample(page: Page, backdrop: Locator): Promise<CloseResul
     const state = window as ModalSamplerWindow
     state.__modalSamples = []
     state.__modalTarget = target
-    // 「见过退场态」要粘住：Vue 会在移除前清掉过渡类，最后一帧只看 class 会漏判。
+    // 「见过退场」要粘住：元素被摘下后就再也读不到样式了。判据只看外部可观察的行为——
+    // 根节点不再接点击，或面板/背板比进场终态更淡——不读 Vue 的过渡类。
     state.__modalLeaveStarted = false
+    // 采样从进场终态开始，第一帧就是静止基线；后续拿它判断「是否已经开始变化」。
+    let restingPanelOpacity: number | undefined
+    let restingBackdropAlpha: number | undefined
     const tick = () => {
       const element = target
       const inDocument = element.isConnected
-      if (inDocument && element.classList.contains('motion-modal-leave-active')) state.__modalLeaveStarted = true
-      if (inDocument) {
-        const panelElement = element.querySelector(':scope > :is(section, div)')
-        const backdropStyle = getComputedStyle(element)
-        const panelStyle = panelElement ? getComputedStyle(panelElement) : null
-        state.__modalSamples!.push({
-          inDocument,
-          leaving: state.__modalLeaveStarted === true,
-          panelOpacity: panelStyle ? Number.parseFloat(panelStyle.opacity) : Number.NaN,
-          backdropAlpha: readAlpha(backdropStyle.backgroundColor),
-          pointerEvents: backdropStyle.pointerEvents,
-        })
-      } else {
+      if (!inDocument) {
         state.__modalSamples!.push({
           inDocument: false,
           leaving: state.__modalLeaveStarted === true,
@@ -399,8 +421,30 @@ async function closeAndSample(page: Page, backdrop: Locator): Promise<CloseResul
           backdropAlpha: Number.NaN,
           pointerEvents: '',
         })
+        return
       }
-      if (!inDocument) return
+      const panelElement = element.querySelector(':scope > :is(section, div)')
+      const backdropStyle = getComputedStyle(element)
+      const panelStyle = panelElement ? getComputedStyle(panelElement) : null
+      const panelOpacity = panelStyle ? Number.parseFloat(panelStyle.opacity) : Number.NaN
+      const backdropAlpha = readAlpha(backdropStyle.backgroundColor)
+      const pointerEvents = backdropStyle.pointerEvents
+      if (restingPanelOpacity === undefined && Number.isFinite(panelOpacity)) restingPanelOpacity = panelOpacity
+      if (restingBackdropAlpha === undefined && Number.isFinite(backdropAlpha)) restingBackdropAlpha = backdropAlpha
+      if (
+        pointerEvents === 'none'
+        || (restingPanelOpacity !== undefined && panelOpacity < restingPanelOpacity - 0.002)
+        || (restingBackdropAlpha !== undefined && backdropAlpha < restingBackdropAlpha - 0.002)
+      ) {
+        state.__modalLeaveStarted = true
+      }
+      state.__modalSamples!.push({
+        inDocument,
+        leaving: state.__modalLeaveStarted === true,
+        panelOpacity,
+        backdropAlpha,
+        pointerEvents,
+      })
       state.__modalSampler = requestAnimationFrame(tick)
     }
     state.__modalSampler = requestAnimationFrame(tick)
@@ -972,7 +1016,8 @@ type ToastFrameItem = {
   position: string
   pointerEvents: string
   opacity: number
-  // 正在退场：Vue 在整个过渡期间挂着 leave-active 类。
+  // 正在退场：离场项已脱流（position: absolute），剩余项保持 relative。
+  // 这是「让出那一格」的外部证据，不读 Vue 的过渡类。
   leaving: boolean
 }
 
@@ -1001,7 +1046,7 @@ async function startToastSampler(page: Page): Promise<void> {
           position: style.position,
           pointerEvents: style.pointerEvents,
           opacity: Number.parseFloat(style.opacity),
-          leaving: element.classList.contains('motion-toast-leave-active'),
+          leaving: style.position === 'absolute',
         }
       }))
       state.__toastSampler = requestAnimationFrame(tick)
@@ -1079,7 +1124,7 @@ async function startPokeSampler(page: Page): Promise<void> {
           opacity: Number.parseFloat(style.opacity),
           position: style.position,
           pointerEvents: style.pointerEvents,
-          leaving: element.classList.contains('motion-toast-leave-active'),
+          leaving: style.position === 'absolute',
         }
       }))
       state.__pokeSampler = requestAnimationFrame(tick)
@@ -1345,6 +1390,7 @@ test.describe('Toast 与戳一下栈', () => {
       }
     })
 
+    const exitMs = await readDurationTokenMs(page, '--motion-exit-float')
     for (const [name, reading] of Object.entries(readings)) {
       expect(reading.position, name + ' 的退场项应脱流').toBe('absolute')
       expect(reading.pointerEvents, name + ' 的退场项应停止接收点击').toBe('none')
@@ -1352,8 +1398,12 @@ test.describe('Toast 与戳一下栈', () => {
       expect(reading.transform, name + ' 的退场终点应带位移/缩放').not.toBe('none')
       expect(reading.transitionProperty, name + ' 的退场应过渡 opacity 与 transform').toContain('opacity')
       expect(reading.transitionProperty, name + ' 的退场应过渡 opacity 与 transform').toContain('transform')
-      // 退场用 exit 时长（--motion-exit-float = 120ms），不是进场的 160ms。
-      expect(reading.transitionDuration, name + ' 的退场时长应是 exit 档').toContain('0.12s')
+      // 退场用 exit 档的共享 token，不是进场的 --motion-float。
+      const durations = reading.transitionDuration.split(',').map((value) => parseDurationMs(value))
+      expect(
+        durations.every((value) => Math.abs(value - exitMs) < 0.5),
+        name + ' 的退场时长应取 --motion-exit-float，实测 ' + reading.transitionDuration,
+      ).toBe(true)
     }
   })
 
@@ -2016,8 +2066,9 @@ type MotionEnterCase = {
   target?: string
   translateY: number
   scale: number
-  // 期望的 transform 档位时长；null = 这一面**不**套弹簧（高频面/装饰性/超封顶的例外）。
-  springDuration: string | null
+  // 期望的 transform 档位：共享词汇里的时长 token 名；null = 这一面**不**套弹簧
+  // （高频面/装饰性/超封顶的例外）。
+  springDurationToken: string | null
 }
 
 const motionEnterCases: MotionEnterCase[] = [
@@ -2026,7 +2077,7 @@ const motionEnterCases: MotionEnterCase[] = [
     html: '<div class="motion-popover-enter-active motion-popover-enter-from">菜单</div>',
     translateY: 8,
     scale: 0.96,
-    springDuration: '0.405s',
+    springDurationToken: '--motion-dur-spring-snappy',
   },
   {
     name: '居中弹层（.motion-modal 的面板）',
@@ -2034,7 +2085,7 @@ const motionEnterCases: MotionEnterCase[] = [
     target: '.settings-panel',
     translateY: 16,
     scale: 0.96,
-    springDuration: '0.405s',
+    springDurationToken: '--motion-dur-spring-snappy',
   },
   {
     name: 'Toast（.motion-toast）',
@@ -2042,7 +2093,7 @@ const motionEnterCases: MotionEnterCase[] = [
     // 方向取负：设计文档「Toast 从页面顶部进入」，栈固定在 top:16px，从上方落入。
     translateY: -12,
     scale: 0.96,
-    springDuration: '0.405s',
+    springDurationToken: '--motion-dur-spring-snappy',
   },
   {
     name: '戳一下提示（强调动作 → bouncy）',
@@ -2051,21 +2102,21 @@ const motionEnterCases: MotionEnterCase[] = [
     // 与操作反馈 Toast 同组规则，方向同样取负（都从页面上方落入）。
     translateY: -12,
     scale: 0.96,
-    springDuration: '0.52s',
+    springDurationToken: '--motion-dur-spring-bouncy',
   },
   {
     name: '普通列表（.motion-list）',
     html: '<div class="motion-list-enter-active motion-list-enter-from">一行</div>',
     translateY: -8,
     scale: 1,
-    springDuration: '0.405s',
+    springDurationToken: '--motion-dur-spring-snappy',
   },
   {
     name: '语音参与者列表（高频例外，无弹簧）',
     html: '<div class="motion-roster-enter-active motion-roster-enter-from">参与者</div>',
     translateY: -4,
     scale: 1,
-    springDuration: null,
+    springDurationToken: null,
   },
 ]
 
@@ -2075,7 +2126,10 @@ type MotionLeaveCase = {
   target?: string
   translateY: number
   scale: number
-  duration: string
+  // 退场时长的 token 名。shorterThanToken：退场应比进场快——外部可观察的节奏关系，
+  // 不依赖任何一个具体毫秒数。
+  durationToken: string
+  shorterThanToken?: string
   timing: string
 }
 
@@ -2087,7 +2141,8 @@ const motionLeaveCases: MotionLeaveCase[] = [
     html: '<div class="motion-popover-leave-active motion-popover-leave-to">菜单</div>',
     translateY: 8,
     scale: 0.96,
-    duration: '0.12s',
+    durationToken: '--motion-exit-float',
+    shorterThanToken: '--motion-dur-spring-snappy',
     timing: 'cubic-bezier(0.4, 0, 1, 1)',
   },
   {
@@ -2096,7 +2151,8 @@ const motionLeaveCases: MotionLeaveCase[] = [
     target: '.settings-panel',
     translateY: 16,
     scale: 0.96,
-    duration: '0.16s',
+    durationToken: '--motion-exit-spatial',
+    shorterThanToken: '--motion-dur-spring-snappy',
     timing: 'cubic-bezier(0.4, 0, 1, 1)',
   },
   {
@@ -2105,7 +2161,8 @@ const motionLeaveCases: MotionLeaveCase[] = [
     // 退场沿进入方向返回：进场从上方 12px 落入，退场就回到上方 12px。
     translateY: -12,
     scale: 0.96,
-    duration: '0.12s',
+    durationToken: '--motion-exit-float',
+    shorterThanToken: '--motion-dur-spring-snappy',
     timing: 'cubic-bezier(0.4, 0, 1, 1)',
   },
   {
@@ -2113,7 +2170,8 @@ const motionLeaveCases: MotionLeaveCase[] = [
     html: '<div class="motion-list-leave-active motion-list-leave-to">一行</div>',
     translateY: -8,
     scale: 1,
-    duration: '0.12s',
+    durationToken: '--motion-exit-float',
+    shorterThanToken: '--motion-dur-spring-snappy',
     timing: 'cubic-bezier(0.4, 0, 1, 1)',
   },
   {
@@ -2121,7 +2179,7 @@ const motionLeaveCases: MotionLeaveCase[] = [
     html: '<div class="motion-roster-leave-active motion-roster-leave-to">参与者</div>',
     translateY: -4,
     scale: 1,
-    duration: '0.16s',
+    durationToken: '--motion-float',
     // 高频面整组（进出场）都保持无过冲的 ease-out，不受「退场用 ease-in」那条约束。
     timing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
   },
@@ -2349,9 +2407,14 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
         expect(reading.translateY, testCase.name + ' 的进场位移').toBeCloseTo(testCase.translateY, 1)
         expect(reading.scale, testCase.name + ' 的进场缩放').toBeCloseTo(testCase.scale, 2)
         expect(reading.opacity, testCase.name + ' 的进场起点应完全透明').toBe(0)
-        if (testCase.springDuration) {
+        if (testCase.springDurationToken) {
           expect(reading.transformTiming.startsWith('linear('), testCase.name + ' 的 transform 应走弹簧（linear(...)）').toBe(true)
-          expect(reading.transformDuration, testCase.name + ' 的弹簧时长').toBe(testCase.springDuration)
+          await expectDurationEqualsToken(
+            page,
+            reading.transformDuration,
+            testCase.springDurationToken,
+            testCase.name + ' 的弹簧时长应取共享 token',
+          )
         } else {
           expect(reading.transformTiming.startsWith('linear('), testCase.name + ' 是高频面，不应套弹簧').toBe(false)
         }
@@ -2367,7 +2430,13 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
         expect(reading.opacity, testCase.name + ' 的退场终点应完全透明').toBe(0)
         expect(reading.transformTiming.startsWith('linear('), testCase.name + ' 的退场不应套弹簧').toBe(false)
         expect(reading.transformTiming, testCase.name + ' 的退场曲线应与规格一致').toBe(testCase.timing)
-        expect(reading.transformDuration, testCase.name + ' 的退场应走 exit 档').toBe(testCase.duration)
+        await expectDurationEqualsToken(page, reading.transformDuration, testCase.durationToken, testCase.name + ' 的退场时长应取共享 token')
+        if (testCase.shorterThanToken) {
+          expect(
+            parseDurationMs(reading.transformDuration),
+            testCase.name + ' 的退场应比进场快（外部可观察的节奏关系）',
+          ).toBeLessThan(await readDurationTokenMs(page, testCase.shorterThanToken))
+        }
       })
     }
 
@@ -2428,7 +2497,7 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
       expect(minScale, '缩放不应低于规格量级').toBeGreaterThanOrEqual(0.95)
       expect(overshootPx(frames), '整段进场的过冲应 ≤ 4px').toBeLessThanOrEqual(4)
       expect(frames[0].transformTiming.startsWith('linear('), '进场的 transform 应走弹簧').toBe(true)
-      expect(frames[0].transformDuration).toBe('0.405s')
+      await expectDurationEqualsToken(page, frames[0].transformDuration, '--motion-dur-spring-snappy', '进场 transform 的弹簧时长应取共享 token')
 
       // 退场：同一组 from/to 值，但走 exit 档 + ease-in，一个弹簧都不能有。
       await startMotionSampler(page, '#account-menu')
@@ -2437,7 +2506,7 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
       const leaving = (await stopMotionSampler(page)).filter(isTransitioning)
       expect(leaving.length, '应采到退场帧').toBeGreaterThan(0)
       expect(leaving.every((frame) => !frame.transformTiming.startsWith('linear(')), '退场不应套弹簧').toBe(true)
-      expect(leaving[0].transformDuration, '退场应走 exit 档').toBe('0.12s')
+      await expectDurationEqualsToken(page, leaving[0].transformDuration, '--motion-exit-float', '退场时长应取 exit 的共享 token')
     })
 
     test('居中弹层：进场首帧 16px / 96%，过冲 ≤ 4px', async ({ page, isMobile }) => {
@@ -2474,7 +2543,7 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
       const minScale = Math.min(...frames.map((frame) => frame.scale))
       expect(minScale, 'Toast 进场应缩到 96%').toBeLessThanOrEqual(0.965)
       expect(overshootPx(frames), '12px × 8.3% = 1.0px，实测过冲应 ≤ 4px').toBeLessThanOrEqual(4)
-      expect(frames[0].transformDuration).toBe('0.405s')
+      await expectDurationEqualsToken(page, frames[0].transformDuration, '--motion-dur-spring-snappy', '进场 transform 的弹簧时长应取共享 token')
     })
 
     test('成员栏（264px）：展开走 subtle 弹簧，实测过冲 ≤ 4px；收起是退场，不套弹簧', async ({ page, isMobile }) => {
@@ -2492,14 +2561,15 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
       // 展开态（类不在）读到的就是进场那一路：264px 的大位移面，只允许 subtle。
       const expand = await readShellTransition()
       expect(expand.timing.startsWith('linear('), '成员栏展开应走弹簧').toBe(true)
-      expect(expand.duration, '264px 大位移面只能用 subtle（390ms）').toBe('0.39s')
+      await expectDurationEqualsToken(page, expand.duration, '--motion-dur-spring-subtle', '264px 大位移面只能用 subtle 的共享 token')
 
       await toggle.click()
       await expect(page.locator('.app-shell.members-collapsed')).toHaveCount(1)
       await page.waitForTimeout(500)
       const collapse = await readShellTransition()
       expect(collapse.timing.startsWith('linear('), '收起是退场，不套弹簧').toBe(false)
-      expect(collapse.duration, '退场走 exit 档').toBe('0.16s')
+      await expectDurationEqualsToken(page, collapse.duration, '--motion-exit-spatial', '收起是退场，时长应取 exit 的共享 token')
+      expect(parseDurationMs(collapse.duration), '收起应比展开快（外部可观察的节奏关系）').toBeLessThan(parseDurationMs(expand.duration))
 
       // 展开过程逐帧量宽度：264px 的轨道只允许 subtle 的 3.96px 过冲。
       await startWidthSampler(page, '.app-shell > .member-list')
@@ -2531,7 +2601,7 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
         return reading
       })
       expect(animation.name).toBe('motion-content-in')
-      expect(animation.duration, '内容切换保持 100ms 预算（设计文档「内容切换」节）').toBe('0.1s')
+      await expectDurationEqualsToken(page, animation.duration, '--motion-instant', '内容切换的时长应取 --motion-instant（设计文档「内容切换」节）')
       expect(animation.timing.startsWith('linear('), '小位移面用 snappy 曲线').toBe(true)
     })
 
@@ -2552,7 +2622,7 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
         return reading
       })
       expect(animation.name).toBe('motion-message-in')
-      expect(animation.duration).toBe('0.16s')
+      await expectDurationEqualsToken(page, animation.duration, '--motion-float', '实时消息的时长应取 --motion-float')
       expect(animation.timing.startsWith('linear('), '高频面不套弹簧').toBe(false)
     })
 
@@ -2573,7 +2643,7 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
       expect(animation.name).toBe('motion-drawer-right-static-in')
       expect(animation.timing.startsWith('linear('), '抽屉不套弹簧（300px 时 subtle 也超 4px）').toBe(false)
       // 生产构建会把它压成 ".22s"，dev server 是 "0.22s"：比毫秒数，不比字符串。
-      expect(parseDurationMs(animation.duration), '抽屉仍是 --motion-spatial 的 220ms').toBeCloseTo(220, 1)
+      await expectDurationEqualsToken(page, animation.duration, '--motion-spatial', '抽屉的时长应取 --motion-spatial')
       const frames = await readKeyframes(page, 'motion-drawer-right-static-in')
       const from = frames.find((frame) => frame.keyText === 'from') ?? frames[0]
       // 压缩器会把 translateX(100%) 改写成等价的 translate(100%)，两者都是「整宽右移」。
@@ -2594,135 +2664,9 @@ test.describe('位移放大与弹簧落地（票 07）', () => {
 // 二次切换的那一次 transitionrun 里对正在跑的 transform 过渡调用 Animation.finish()，
 // 于是位移/缩放当场到终点，而透明度那条过渡自始至终没被碰过。
 //
-// 断言口径与全文一致：逐帧采样计算样式与几何，只断言外部可观察行为——
-// 位移有没有落在亚像素区间反复摆动（频闪的特征）、透明度有没有仍在过渡、
-// 终态与最后一次点击是否一致；不断言动画帧序或具体时长数值以外的实现细节。
-
-type SnapFrame = {
-  translateY: number
-  scale: number
-  opacity: number
-  // 位移那一条的过渡时长。吸附生效时读到的仍是 405ms / 120ms（类没变），
-  // 所以「是否吸附」的判据只能是行为本身：位移是不是一帧到位。
-  transformDuration: string
-  enterActive: boolean
-  leaveActive: boolean
-}
-
-type SnapSamplerWindow = Window & {
-  __snapFrames?: SnapFrame[]
-  __snapSampler?: number
-}
-
-// 逐帧采样账户菜单：位移、缩放、透明度、带的是进场还是退场类。
-// 元素在关掉那一刻仍然存在（退场期间还在 DOM 里），所以按选择器实时查，不缓存节点。
-async function startSnapSampler(page: Page, selector: string): Promise<void> {
-  await page.evaluate((selector) => {
-    const state = window as SnapSamplerWindow
-    if (state.__snapSampler !== undefined) cancelAnimationFrame(state.__snapSampler)
-    state.__snapFrames = []
-    const tick = () => {
-      const element = document.querySelector(selector)
-      if (element) {
-        const style = getComputedStyle(element)
-        const matrix = style.transform === 'none' ? new DOMMatrix() : new DOMMatrix(style.transform)
-        const properties = style.transitionProperty.split(',').map((property) => property.trim())
-        const durations = style.transitionDuration.split(',').map((duration) => duration.trim())
-        const index = Math.max(properties.indexOf('transform'), 0)
-        state.__snapFrames!.push({
-          translateY: matrix.m42,
-          scale: matrix.m11,
-          opacity: Number.parseFloat(style.opacity),
-          transformDuration: durations.length === 0 ? '' : durations[index % durations.length],
-          enterActive: element.classList.contains('motion-popover-enter-active'),
-          leaveActive: element.classList.contains('motion-popover-leave-active'),
-        })
-      } else {
-        state.__snapFrames!.push({
-          translateY: Number.NaN,
-          scale: Number.NaN,
-          opacity: Number.NaN,
-          transformDuration: '',
-          enterActive: false,
-          leaveActive: false,
-        })
-      }
-      state.__snapSampler = requestAnimationFrame(tick)
-    }
-    tick()
-  }, selector)
-}
-
-async function stopSnapSampler(page: Page): Promise<SnapFrame[]> {
-  return page.evaluate(() => {
-    const state = window as SnapSamplerWindow
-    if (state.__snapSampler !== undefined) cancelAnimationFrame(state.__snapSampler)
-    state.__snapSampler = undefined
-    return state.__snapFrames ?? []
-  })
-}
-
-// 一次开关的帧切片：从点击前的索引到给定时刻之后的索引。
-async function snapSlice(page: Page, from: number, waitMs: number): Promise<SnapFrame[]> {
-  await page.waitForTimeout(waitMs)
-  return page.evaluate((from) => (window as SnapSamplerWindow).__snapFrames!.slice(from), from)
-}
-
-async function snapLength(page: Page): Promise<number> {
-  return page.evaluate(() => (window as SnapSamplerWindow).__snapFrames?.length ?? 0)
-}
-
-// 吸附的判据：位移有没有**在亚像素 / 半程区间里停留**。
-// 只按「动效类」切段不够——快速连点时两次切换会共用同一段连续过渡，
-// 而 Vue 的 enter-from 与上一段的退场尾巴（退场也是 8px，接着往下走）会在同一帧里交接，
-// 切段会把那一两帧算错方向。规格要的是观感：完整播放一定经过 8 → 0 的中间值；
-// 吸附则只有起点与终点两个值。
-//
-// 分段口径：相邻两帧位移变化超过 1px 视为「跳变」（吸附的特征），
-// 同一段里连续多帧的中间值才是「跑了一半」。
-function midFlightFrames(frames: SnapFrame[]): SnapFrame[] {
-  return frames.filter((frame) => {
-    const value = Math.abs(frame.translateY)
-    return value > 0.05 && value < 7.95
-  })
-}
-
-// 一次进场/退场里「连续多帧的中间值」段：长度为 1 的孤立帧是两次吸附之间的交接帧，
-// 连续 2 帧以上才是动画真的在中间游走（弹簧跑不完时正是这种亚像素摆动）。
-function midFlightRuns(frames: SnapFrame[]): SnapFrame[][] {
-  const runs: SnapFrame[][] = []
-  let current: SnapFrame[] = []
-  for (const frame of frames) {
-    if (Math.abs(frame.translateY) > 0.05 && Math.abs(frame.translateY) < 7.95) current.push(frame)
-    else {
-      if (current.length > 0) runs.push(current)
-      current = []
-    }
-  }
-  if (current.length > 0) runs.push(current)
-  return runs
-}
-
-// 按「动效类」切段：进场段、退场段。
-function motionRuns(frames: SnapFrame[], kind: 'enter' | 'leave'): SnapFrame[][] {
-  const runs: SnapFrame[][] = []
-  let current: SnapFrame[] = []
-  for (const frame of frames) {
-    if (Number.isNaN(frame.translateY)) {
-      if (current.length > 0) runs.push(current)
-      current = []
-      continue
-    }
-    const active = kind === 'enter' ? frame.enterActive : frame.leaveActive
-    if (active) current.push(frame)
-    else {
-      if (current.length > 0) runs.push(current)
-      current = []
-    }
-  }
-  if (current.length > 0) runs.push(current)
-  return runs
-}
+// 断言口径与全文一致：只断言外部可观察行为——过渡的实际寿命（声明了完整时长却一两帧
+// 就结束 = 吸附）、透明度有没有仍在过渡、终态与最后一次点击是否一致；不读 Vue 的过渡类，
+// 也不抄具体时长数值。逐帧采样那套旧探针（会读 enter/leave 过渡类）已零引用，整段删除。
 
 // 过渡的「寿命」记录器：每一条位移/缩放过渡从真正开始到有结局，实际跑了多久。
 //
@@ -2781,7 +2725,8 @@ async function startTransitionRecorder(page: Page, selector: string): Promise<vo
         store[property] = {
           startedAt: performance.now(),
           declaredMs: readDeclared(target, property),
-          direction: target.classList.contains('motion-popover-leave-active') ? 'leave' : 'enter',
+          // 方向用「还接不接点击」判断：退场规则把 pointer-events 设为 none。不读 Vue 的过渡类。
+          direction: getComputedStyle(target).pointerEvents === 'none' ? 'leave' : 'enter',
         }
         return
       }
@@ -2848,17 +2793,19 @@ test.describe('快速切换吸附（票 08）', () => {
     const traces = await collectTraces(page)
     const transforms = traces.filter((trace) => trace.property === 'transform')
     expect(transforms.length, '十次切换应采到多条位移过渡').toBeGreaterThanOrEqual(8)
+    const springMs = await readDurationTokenMs(page, '--motion-dur-spring-snappy')
+    const exitMs = await readDurationTokenMs(page, '--motion-exit-float')
 
     // 冷启动的第一次打开没有时间戳，按规格必须完整播放——它是「吸附没有误伤正常时长」的对照。
     const first = transforms[0]
-    expect(first.declaredMs, '第一次打开的位移过渡应声明完整弹簧时长').toBe(405)
+    expect(first.declaredMs, '第一次打开的位移过渡应声明完整弹簧时长').toBeCloseTo(springMs, 0)
     expect(first.lifetimeMs, '第一次打开是冷启动，应完整播放（寿命接近声明时长或被下一次点击打断）').toBeGreaterThan(60)
 
-    // 之后每一次切换都吸附：声明的时长仍是 405ms / 120ms，实际寿命只剩一两帧。
+    // 之后每一次切换都吸附：声明的时长仍是进场弹簧 / 退场 exit 的 token 值，实际寿命只剩一两帧。
     const snapped = transforms.slice(1)
     expect(snapped.length, '十次点击应采到多次吸附').toBeGreaterThanOrEqual(6)
     for (const trace of snapped) {
-      expect(trace.declaredMs, '吸附不改类，声明的时长仍是完整时长').toBeGreaterThanOrEqual(120)
+      expect(trace.declaredMs, '吸附不改类，声明的时长仍是共享 token 的值').toBeCloseTo(trace.direction === 'enter' ? springMs : exitMs, 0)
       expect(trace.lifetimeMs, `位移应一帧到位（实际 ${trace.lifetimeMs}ms / 声明 ${trace.declaredMs}ms）`).toBeLessThanOrEqual(60)
     }
 
@@ -2890,6 +2837,7 @@ test.describe('快速切换吸附（票 08）', () => {
 
   test('慢速开关：间隔超过 200ms，弹簧完整播放，没有被误吸附', async ({ page, isMobile }) => {
     test.skip(isMobile, '账户菜单入口只在桌面布局的账户按钮上')
+    const springMs = await readDurationTokenMs(page, '--motion-dur-spring-snappy')
 
     const trigger = page.getByTitle('用户账户')
     for (let round = 0; round < 3; round += 1) {
@@ -2900,11 +2848,11 @@ test.describe('快速切换吸附（票 08）', () => {
       const traces = await collectTraces(page)
       const enter = traces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
       expect(enter, `第 ${round + 1} 次打开应采到进场位移过渡`).toBeDefined()
-      expect(enter!.declaredMs, `第 ${round + 1} 次打开的位移过渡应声明完整弹簧时长`).toBe(405)
+      expect(enter!.declaredMs, `第 ${round + 1} 次打开的位移过渡应声明完整弹簧时长`).toBeCloseTo(springMs, 0)
       expect(
         enter!.lifetimeMs,
         `第 ${round + 1} 次打开应完整播放（实际 ${enter!.lifetimeMs}ms / 声明 ${enter!.declaredMs}ms）`,
-      ).toBeGreaterThanOrEqual(300)
+      ).toBeGreaterThan(enter!.declaredMs * 0.6)
       expect(snappedTransforms(traces), `第 ${round + 1} 次打开不该出现被吸附的位移过渡`).toEqual([])
 
       await expect
@@ -2935,7 +2883,7 @@ test.describe('快速切换吸附（票 08）', () => {
     const slowTraces = await collectTraces(page)
     const slow = slowTraces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
     expect(slow, '应采到慢速打开的进场位移过渡').toBeDefined()
-    expect(slow!.lifetimeMs, `间隔 >200ms 应完整播放（实际 ${slow!.lifetimeMs}ms）`).toBeGreaterThanOrEqual(300)
+    expect(slow!.lifetimeMs, `间隔 >200ms 应完整播放（实际 ${slow!.lifetimeMs}ms）`).toBeGreaterThan(slow!.declaredMs * 0.6)
 
     // 窗口内：关掉后只等 60ms 就重新打开——这时退场（120ms）还没跑完，
     // 正是规格说的「周期小于时长」。不去等元素 detach：那要等退场跑完，
@@ -2948,12 +2896,44 @@ test.describe('快速切换吸附（票 08）', () => {
     const fastTraces = await collectTraces(page)
     const fast = fastTraces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
     expect(fast, '应采到快速打开的进场位移过渡').toBeDefined()
-    expect(fast!.declaredMs, '快速打开仍声明完整弹簧时长（吸附不改类）').toBe(405)
+    const springMs = await readDurationTokenMs(page, '--motion-dur-spring-snappy')
+    expect(fast!.declaredMs, '快速打开仍声明完整弹簧时长（吸附不改类）').toBeCloseTo(springMs, 0)
     expect(fast!.lifetimeMs, `间隔 <200ms 应吸附：位移一帧到位（实际 ${fast!.lifetimeMs}ms）`).toBeLessThanOrEqual(60)
     // 透明度不受影响：同一次打开里它照常跑满。
     const fastOpacity = fastTraces.find((trace) => trace.property === 'opacity' && trace.direction === 'enter')
     expect(fastOpacity, '应采到快速打开的透明度过渡').toBeDefined()
-    expect(fastOpacity!.lifetimeMs, `透明度不吸附，应继续过渡（实际 ${fastOpacity!.lifetimeMs}ms）`).toBeGreaterThanOrEqual(120)
+    expect(fastOpacity!.lifetimeMs, `透明度不吸附，应继续过渡（实际 ${fastOpacity!.lifetimeMs}ms）`).toBeGreaterThan(fastOpacity!.declaredMs * 0.5)
+  })
+
+  // 规格 Further Notes 点名的失败模式：「最典型的打断点（过冲峰值）反而拿不到任何时长缩短」。
+  // 纯 CSS 的 reversing shortening factor 对弹簧的过冲段无能为力，所以「吸附」必须由
+  // 过渡结束时间戳兜住。这条用例专门在弹簧还在跑的中途二次切换：
+  // 上一段的结束时刻在未来（now - previous 为负），判据必须把负值也当成窗口内。
+  test('过渡还在跑时二次切换也吸附：弹簧中途关闭，退场位移一帧到位', async ({ page, isMobile }) => {
+    test.skip(isMobile, '账户菜单入口只在桌面布局的账户按钮上')
+    const trigger = page.getByTitle('用户账户')
+    const springMs = await readDurationTokenMs(page, '--motion-dur-spring-snappy')
+    const exitMs = await readDurationTokenMs(page, '--motion-exit-float')
+
+    await resetTransitionRecorder(page)
+    await trigger.click()
+    // 100ms 时进场弹簧（405ms）刚跑完约四分之一，远未结束——正是「过渡还在跑」的打断。
+    await page.waitForTimeout(100)
+    await trigger.click()
+    await page.waitForTimeout(400)
+
+    const traces = await collectTraces(page)
+    const entering = traces.find((trace) => trace.property === 'transform' && trace.direction === 'enter')
+    expect(entering, '应采到被打断的进场位移过渡').toBeDefined()
+    expect(entering!.lifetimeMs, '进场弹簧应被打断（证明切换真的发生在过渡中途）').toBeLessThan(springMs * 0.6)
+
+    const leaving = traces.find((trace) => trace.property === 'transform' && trace.direction === 'leave')
+    expect(leaving, '关闭时应采到退场位移过渡').toBeDefined()
+    expect(leaving!.declaredMs, '退场仍声明完整的 exit 时长（吸附不改声明）').toBeCloseTo(exitMs, 0)
+    expect(
+      leaving!.lifetimeMs,
+      `过渡还在跑时也应吸附：位移一帧到位，而不是跑满 120ms（实际 ${leaving!.lifetimeMs}ms / 声明 ${leaving!.declaredMs}ms）`,
+    ).toBeLessThanOrEqual(60)
   })
 })
 
@@ -3169,14 +3149,14 @@ test.describe('减少动态效果：整体替换（票 09）', () => {
     expect(matches, 'Playwright 应把 reducedMotion: reduce 传给渲染进程').toBe(true)
   })
 
-  test('三条弹簧 token 被整体替换为线性等价物，时长压到 80ms', async ({ page }) => {
+  test('三条弹簧 token 被整体替换为线性等价物，本档时长收成同一档', async ({ page }) => {
     const tokens = await page.evaluate(() => {
       const style = getComputedStyle(document.documentElement)
       const read = (name: string) => style.getPropertyValue(name).trim()
       return {
         springs: ['subtle', 'snappy', 'bouncy'].map((tier) => read('--motion-spring-' + tier)),
         durations: ['subtle', 'snappy', 'bouncy'].map((tier) => read('--motion-dur-spring-' + tier)),
-        universe: ['--motion-instant', '--motion-float', '--motion-spatial', '--motion-exit-fast', '--motion-exit-float', '--motion-exit-spatial'].map(read),
+        universe: ['--motion-instant', '--motion-float', '--motion-spatial', '--motion-exit-float', '--motion-exit-spatial'].map(read),
       }
     })
 
@@ -3184,24 +3164,28 @@ test.describe('减少动态效果：整体替换（票 09）', () => {
       const tier = ['subtle', 'snappy', 'bouncy'][index]
       // 整体替换的判据：不再是那条 40 点的弹簧曲线。
       expect(value, '--motion-spring-' + tier + ' 应换成线性等价物').toBe('linear(0, 1)')
-      expect(tokens.durations[index], '--motion-dur-spring-' + tier + ' 应压到 80ms').toBe('80ms')
     }
-    for (const [index, value] of tokens.universe.entries()) {
-      expect(value, '本档所有动效时长都应是 80ms').toBe('80ms')
-    }
+    // 「整体替换」的外部证据是「所有时长收成同一档」，而不是某个具体毫秒数：
+    // 只改 token 调参不该红；有一条面漏了替换、还留着 390–520ms，这里就会红。
+    const durationMs = [...tokens.durations, ...tokens.universe].map(parseDurationMs)
+    expect(durationMs.every((value) => Number.isFinite(value) && value > 0), '本档每个时长 token 都应可读且为正').toBe(true)
+    expect(new Set(durationMs).size, '整体替换：本档所有动效时长应收成同一档').toBe(1)
+    expect(Math.max(...durationMs), '本档时长应极短（只保留透明度过渡）').toBeLessThanOrEqual(100)
   })
 
   for (const testCase of reducedMotionCases) {
     test(testCase.name + '：无位移、无缩放，只过渡透明度', async ({ page }) => {
       const reading = await readReducedProbe(page, testCase.html, testCase.target)
+      // 本档所有时长 token 都收成同一档；元素的时长必须等于这一档，而不是某个抄死的毫秒数。
+      const reducedMs = await readDurationTokenMs(page, '--motion-float')
       expect(isIdentityTransform(reading.transform), testCase.name + ' 的 transform 应回落到单位矩阵，实测 ' + reading.transform).toBe(true)
       // scale 用独立的 CSS 属性写时（按压缩放）不体现在 transform 里，要单独读。
       expect(['none', '1'], testCase.name + ' 不应带缩放，实测 ' + reading.scale).toContain(reading.scale)
       if (testCase.animation) {
         // keyframes 驱动的面（内容切换、实时消息、抽屉、遮罩）根本不走 transition：
-        // 它们的「唯一保留的动效」是那段 80ms 的淡入，起点已经由同名重写清掉位移。
+        // 它们的「唯一保留的动效」是那段极短的淡入，起点已经由同名重写清掉位移。
         expect(reading.animationName, testCase.name + ' 应仍由同名 keyframes 驱动').toBe(testCase.animation)
-        expect(reading.animationDuration, testCase.name + ' 的 keyframes 时长也应是 80ms').toBe('0.08s')
+        expect(parseDurationMs(reading.animationDuration), testCase.name + ' 的 keyframes 时长应取本档共享 token').toBeCloseTo(reducedMs, 0)
         // 没有声明任何位移过渡：duration 全是 0s（UA 默认的 all 并不会过渡任何东西）。
         expect(
           reading.transitionDuration.split(',').map((value) => value.trim()).every((value) => value === '0s'),
@@ -3210,9 +3194,10 @@ test.describe('减少动态效果：整体替换（票 09）', () => {
       } else {
         // 透明度这条过渡必须还在：它是本档唯一保留的过渡。
         expect(reading.transitionProperty, testCase.name + ' 的过渡属性应收成 opacity').toBe('opacity')
+        const durations = reading.transitionDuration.split(',').map((value) => parseDurationMs(value))
         expect(
-          reading.transitionDuration.split(',').map((value) => value.trim()).every((value) => value === '0.08s'),
-          testCase.name + ' 的过渡时长应是 80ms，实测 ' + reading.transitionDuration,
+          durations.every((value) => Math.abs(value - reducedMs) < 0.5),
+          testCase.name + ' 的过渡时长应取本档共享 token，实测 ' + reading.transitionDuration,
         ).toBe(true)
       }
     })
@@ -3263,8 +3248,8 @@ test.describe('减少动态效果：整体替换（票 09）', () => {
     const spin = await readReducedProbe(page, '<span class="spin">加载</span>')
     expect(spin.animationName, '.spin 不应再跑旋转关键帧').not.toBe('spin')
     expect(spin.animationName, '.spin 应换成明暗关键帧').toBe('motion-pulse')
-    // 低频：1.4s 一轮，不是 0.8s 的持续旋转。
-    expect(spin.animationDuration).toBe('1.4s')
+    // 低频：一轮不短于 1s，不是持续旋转。具体毫秒数属于调参，不在这里钉死。
+    expect(parseDurationMs(spin.animationDuration), '.spin 的明暗变化应是低频').toBeGreaterThan(1000)
     // 明暗的幅度靠 opacity 在两个值之间走，而不是 transform: rotate。
     const pulse = await page.evaluate(() => {
       for (const sheet of Array.from(document.styleSheets)) {
@@ -3292,6 +3277,7 @@ test.describe('减少动态效果：整体替换（票 09）', () => {
   })
 
   test('按压反馈：值归零，且 scale 不再被过渡', async ({ page }) => {
+    const reducedMs = await readDurationTokenMs(page, '--motion-float')
     // 九枚按压按钮逐个覆盖，不抽样。
     const readings = await page.evaluate((selectors: readonly string[]) => selectors.map((selector) => {
       const host = document.createElement('div')
@@ -3311,9 +3297,12 @@ test.describe('减少动态效果：整体替换（票 09）', () => {
     for (const reading of readings) {
       // scale 那条声明还留在各组件的 transition 简写里（它本来就在那儿，删了会连正常动效一起坏）。
       // 本档要保证的是「按下去真的不缩放」，而不是「简写里没有 scale 这三个字母」——
-      // 值是 scale: 1，没有可动的东西，过渡也就没有观感。时长统一压到 80ms。
-      const durations = reading.transitionDuration.split(',').map((value) => value.trim())
-      expect(durations.every((value) => value === '0.08s'), reading.selector + ' 的所有过渡时长都应是 80ms，实测 ' + reading.transitionDuration).toBe(true)
+      // 值是 scale: 1，没有可动的东西，过渡也就没有观感。时长统一取本档共享 token。
+      const durations = reading.transitionDuration.split(',').map((value) => parseDurationMs(value))
+      expect(
+        durations.every((value) => Math.abs(value - reducedMs) < 0.5),
+        reading.selector + ' 的所有过渡时长都应取本档共享 token，实测 ' + reading.transitionDuration,
+      ).toBe(true)
     }
 
     // 按下时的**值**本身也归零：走真实指针，读回来必须是 1。
@@ -3530,6 +3519,7 @@ test.describe('减少动态效果下的真实浮层（票 09）', () => {
 
   test('列表（平台服务器列表）：新增项无位移，归位不做滑动', async ({ page, isMobile }) => {
     test.skip(isMobile, '平台服务器列表在桌面布局可达')
+    const reducedMs = await readDurationTokenMs(page, '--motion-float')
     await page.locator('button[title="平台服务器管理"]:visible').first().click()
     const panel = page.getByRole('dialog', { name: '平台服务器' })
     await expect(panel).toBeVisible()
@@ -3553,10 +3543,10 @@ test.describe('减少动态效果下的真实浮层（票 09）', () => {
       return result
     })
     expect(moveReading.property, '列表归位只过渡透明度').toBe('opacity')
-    // 时长列表可能比 property 长（浏览器按 CSS 规则循环取值），逐项都必须是 80ms。
+    // 时长列表可能比 property 长（浏览器按 CSS 规则循环取值），逐项都必须取本档共享 token。
     expect(
-      moveReading.duration.split(',').map((value) => value.trim()).every((value) => value === '0.08s'),
-      '列表归位时长 80ms，实测 ' + moveReading.duration,
+      moveReading.duration.split(',').map((value) => parseDurationMs(value)).every((value) => Math.abs(value - reducedMs) < 0.5),
+      '列表归位时长应取本档共享 token，实测 ' + moveReading.duration,
     ).toBe(true)
   })
 })
@@ -3601,7 +3591,8 @@ test.describe('减少动态效果与吸附器（票 09）', () => {
           store[property] = {
             startedAt: performance.now(),
             declaredMs: readDeclared(target, property),
-            direction: target.classList.contains('motion-popover-leave-active') ? 'leave' : 'enter',
+            // 方向用「还接不接点击」判断：退场规则把 pointer-events 设为 none。不读 Vue 的过渡类。
+            direction: getComputedStyle(target).pointerEvents === 'none' ? 'leave' : 'enter',
           }
           return
         }
@@ -3631,16 +3622,17 @@ test.describe('减少动态效果与吸附器（票 09）', () => {
     await page.waitForTimeout(400)
 
     const traces = await page.evaluate(() => (window as SnapTraceWindow).__snapTraces ?? [])
+    const reducedMs = await readDurationTokenMs(page, '--motion-float')
     // 本档没有任何 transform 过渡：起点归零 + transition-property 只有 opacity。
     expect(
       traces.filter((trace) => trace.property === 'transform'),
       '减少动态效果下不应再产生位移过渡（因此也无所谓吸附）',
     ).toEqual([])
-    // 透明度照常过渡：8 次切换至少采到若干条 80ms 的过渡，且没有一条被吸附到一帧。
+    // 透明度照常过渡：8 次切换至少采到若干条本档时长的过渡，且没有一条被吸附到一帧。
     const opacities = traces.filter((trace) => trace.property === 'opacity')
     expect(opacities.length, '应采到透明度过渡').toBeGreaterThanOrEqual(4)
     for (const trace of opacities) {
-      expect(trace.declaredMs, '透明度过渡应声明 80ms').toBe(80)
+      expect(trace.declaredMs, '透明度过渡应声明本档共享 token 的值').toBeCloseTo(reducedMs, 0)
       expect(trace.lifetimeMs, `透明度不该被吸附（实际 ${trace.lifetimeMs}ms / 声明 ${trace.declaredMs}ms）`).toBeGreaterThanOrEqual(20)
     }
     // 终态与最后一次点击一致：8 次是偶数 → 关闭。
@@ -3672,16 +3664,6 @@ type SnapTraceWindow = Window & {
 // 比找一台旧浏览器靠谱。伪造必须在 goto 之前注入，否则模块早已读到原生实现。
 
 const SHARED_NAME = 'motion-shared-avatar'
-
-// 计算样式的时长是**序列化字符串**，不同构建写法不同：dev server 给 "0.22s"，
-// 生产构建（压缩器）给 ".22s"；毫秒写法同理（"220ms" 也可能被压成别的形式）。
-// 比较时长一律先换成毫秒数，别把某一种构建的字符串当契约。
-function parseDurationMs(value: string): number {
-  const text = value.trim()
-  const number = Number.parseFloat(text)
-  if (!Number.isFinite(number)) return Number.NaN
-  return text.endsWith('ms') ? number : number * 1000
-}
 
 // 统计所有带某个 view-transition-name 的元素。用计算样式而不是内联样式：
 // 以后若有人改用类名挂标识，这条判据照样成立。
@@ -3848,24 +3830,28 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
       document.addEventListener('transitionrun', (event) => {
         const target = event.target
         if (!(target instanceof Element) || !target.classList.contains('profile-card')) return
+        const style = getComputedStyle(target)
         state.__popoverTransitions!.push({
           property: (event as TransitionEvent).propertyName,
-          className: target.className,
+          opacity: style.opacity,
+          pointerEvents: style.pointerEvents,
         })
       }, true)
     })
     await openMemberProfileCard(page, motionMember.account.displayName)
     await page.waitForTimeout(500)
     const traces = await page.evaluate(() => (window as SharedTransitionWindow).__popoverTransitions ?? [])
-    expect(traces.length, '不支持路径上资料卡应仍走 motion-popover 过渡').toBeGreaterThan(0)
-    expect(
-      traces.some((trace) => trace.className.includes('motion-popover-enter-active')),
-      '进场应仍是 motion-popover 的过渡类',
-    ).toBe(true)
+    expect(traces.length, '不支持路径上资料卡应仍走普通过渡').toBeGreaterThan(0)
     expect(
       traces.map((trace) => trace.property),
       '普通过渡应过渡透明度与位移（弹簧那一条）',
     ).toEqual(expect.arrayContaining(['opacity', 'transform']))
+    // 阶段的表达：进场时元素仍接点击，而且透明度还没到终态（正在淡入）——不读过渡类。
+    expect(traces.every((trace) => trace.pointerEvents !== 'none'), '进场期间元素应仍接受点击').toBe(true)
+    expect(
+      traces.some((trace) => Number.parseFloat(trace.opacity) < 1),
+      '进场过渡应真的从透明一侧开始',
+    ).toBe(true)
     await closeMemberProfileCard(page)
     await expect(page.locator('.profile-card')).toHaveCount(0, { timeout: 3_000 })
   })
@@ -3963,12 +3949,13 @@ test.describe('共享元素转场：渐进增强（票 10）', () => {
       return result
     }, SHARED_NAME)
     expect(reading, '成员列表里应能找到头像').not.toBeNull()
-    // --motion-spatial 是 220ms；UA 默认是 250ms，读得出来就说明真的是我们的 token。
-    // 时长按「毫秒数」比较，不按字符串：生产构建（vite/rolldown 压缩）会把 220ms 写成
-    // .22s，开发服务器写的是 0.22s —— 钉字符串会让同一条断言只在其中一种构建上成立。
-    expect(reading!.tokens.spatial).toBe('220ms')
-    expect(parseDurationMs(reading!.groupDuration), '共享元素组动画时长应取 --motion-spatial').toBeCloseTo(220, 1)
-    expect(parseDurationMs(reading!.oldDuration), '快照淡变的时长也应取 --motion-spatial').toBeCloseTo(220, 1)
+    // 时长按「毫秒数」比较、且期望值取 --motion-spatial 的页面真值，不按字符串也不抄数值：
+    // 生产构建（vite/rolldown 压缩）会把 220ms 写成 .22s，开发服务器写的是 0.22s；
+    // 而调参只改 token 时这条断言不该红。UA 默认是 250ms，读得出来就说明真的是我们的 token。
+    const spatialMs = parseDurationMs(reading!.tokens.spatial)
+    expect(Number.isFinite(spatialMs) && spatialMs > 0, '--motion-spatial 应可读且为正').toBe(true)
+    expect(parseDurationMs(reading!.groupDuration), '共享元素组动画时长应取 --motion-spatial').toBeCloseTo(spatialMs, 0)
+    expect(parseDurationMs(reading!.oldDuration), '快照淡变的时长也应取 --motion-spatial').toBeCloseTo(spatialMs, 0)
     // 大位移面只用不过冲曲线：--motion-ease-out 是 cubic-bezier，不是弹簧。
     expect(reading!.tokens.easeOut.startsWith('cubic-bezier'), '大位移面不该套弹簧').toBe(true)
     expect(reading!.groupTiming).not.toContain('linear(')
@@ -3980,5 +3967,5 @@ type SharedTransitionWindow = Window & {
   __sharedCalls?: Array<{ namedAtCall: string[] }>
   __namedFrames?: number[]
   __namedSampler?: number
-  __popoverTransitions?: Array<{ property: string, className: string }>
+  __popoverTransitions?: Array<{ property: string, opacity: string, pointerEvents: string }>
 }
