@@ -3,21 +3,25 @@
 .member-list { min-width: 0; overflow-y: auto; border-left: 1px solid var(--hairline); background: var(--inset); padding: 16px 8px; }
 .member-list section + section { margin-top: 22px; }
 .member-list h3 { padding: 0 8px 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; }
-.member-row { min-height: 44px; border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; gap: 9px; color: var(--muted); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), box-shadow var(--motion-instant) var(--motion-ease-out); cursor: pointer; }
-/* 离线行只降一档文字色，不整行降透明度——整行降透明度会连头像、角色徽记一起糊掉，
+/* 成员名是这一行的主体，静止态取正文色（ADR-0051）；@handle 仍走 --muted，二者差一档。
+   strong 不要单独写颜色：它继承行色，离线行与悬停/选中态靠这条继承联动。 */
+.member-row { min-height: 44px; border-radius: 6px; padding: 5px 8px; display: flex; align-items: center; gap: 9px; color: var(--text); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), box-shadow var(--motion-instant) var(--motion-ease-out); cursor: pointer; }
+/* 离线行只降文字色，不整行降透明度——整行降透明度会连头像、角色徽记一起糊掉，
    读起来是「这个人从列表里消失了」而不是「他离线了」。单独取 --offline-fg 而不借用
    --faint：--faint 已收敛给禁用态与占位符，而离线成员仍可点开资料，不是禁用。
-   实测侧栏：浅 4.83 / 暗 5.57，都 ≥4.5；
-   在线行是 --muted（5.71 / 7.07），差一档仍可辨。悬停与选中态照旧回到 --text。 */
+   成员栏凹陷面（--inset）上实测：在线/离开名 --text 暗 16.46 / 浅 15.46，
+   @handle --muted 暗 9.36 / 浅 5.81，离线行 --offline-fg 暗 7.38 / 浅 4.92，都 ≥4.5。
+   悬停与选中态照旧把整行（含 @handle）抬回 --text。 */
 .member-row.offline,
 .member-row.offline small { color: var(--offline-fg); }
 .member-row + .member-row { margin-top: 2px; }
 .member-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--brand); }
 .member-row:hover { background: var(--hover); }
 .member-row.active { background: var(--active); }
-/* 悬停与选中态整行回到正文色。small 也要单列一条：.member-row small 的选择器
-   权重低于 .member-row:hover，但 .member-row.offline small 高于它——不写就会出现
-   「离线行悬停后名字变亮、@handle 还停在离线色」。 */
+/* 悬停与选中态整行回到正文色。名字静止态已是正文色，这条现在主要作用于 @handle
+   与离线行。small 也要单列一条：.member-row small 的选择器权重低于 .member-row:hover，
+   但 .member-row.offline small 高于它——不写就会出现「离线行悬停后名字变亮、
+   @handle 还停在离线色」。 */
 .member-row:hover,
 .member-row:hover small,
 .member-row.active,
