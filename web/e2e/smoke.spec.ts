@@ -1735,7 +1735,7 @@ test('操作提示音默认开启并持久化到浏览器', async ({ page, isMob
   await expect(page.getByRole('checkbox', { name: '新文字消息' })).not.toBeChecked()
 })
 
-test('主题模式与强调色持久化到浏览器', async ({ page, isMobile }) => {
+test('外观模式与强调色持久化到浏览器', async ({ page, isMobile }) => {
   await openUserSettings(page)
   await page.getByRole('button', { name: '主题', exact: true }).click()
 
@@ -1743,10 +1743,19 @@ test('主题模式与强调色持久化到浏览器', async ({ page, isMobile })
   const modeCards = page.locator('.theme-mode-group button')
   await expect(modeCards).toHaveText(['亮色', '灰色', '黑色'])
 
-  // 灰色卡下方的对比度提示：就在三张卡之后、「强调色」之前，用的是既有 profile-hint。
+  // 灰色卡下方的对比度提示：文案可见，且排在「强调色」标题之前（用户读到的顺序），
+  // 断言的是可观察的先后，不是 DOM 兄弟顺序或 className。
   const grayHint = page.locator('.profile-hint', { hasText: '灰色保留重构前的色值，部分文字对比度低于当前版本。' })
   await expect(grayHint).toBeVisible()
-  expect(await grayHint.evaluate((element) => element.previousElementSibling?.className)).toBe('theme-mode-group')
+  const accentHeading = page.getByRole('heading', { name: '强调色' })
+  await expect(accentHeading).toBeVisible()
+  const [hintHandle, headingHandle] = await Promise.all([grayHint.elementHandle(), accentHeading.elementHandle()])
+  if (!hintHandle || !headingHandle) throw new Error('找不到灰色的对比度提示或「强调色」标题')
+  const hintBeforeAccent = await hintHandle.evaluate(
+    (element, heading) => (element.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    headingHandle,
+  )
+  expect(hintBeforeAccent).toBe(true)
 
   await page.getByRole('button', { name: '亮色', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
@@ -1776,27 +1785,25 @@ test('主题模式与强调色持久化到浏览器', async ({ page, isMobile })
 })
 
 test('灰色外观模式回到重构前的灰阶', async ({ page, isMobile }) => {
-  // 灰色（票 02）：不依赖设置页——这一票灰色还没进设置页，只能直接设 attribute，
-  // 手法与既有「直接设 data-theme」的用例一致。断言全部是计算样式；
-  // 颜色都有 --motion-float 过渡，必须轮询到终值，不能读一次中间值。
+  // 灰色钉值：这条用例**故意不依赖设置页**，直接设 attribute 钉住色值——
+  // 它验的是 token 块本身，不是「用户怎么选到灰色」（那条路径由上面的持久化用例覆盖）。
+  // 断言全部是计算样式；颜色都有 --motion-float 过渡，必须轮询到终值，不能读一次中间值。
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'gray'))
 
   // 灰色块声明 color-scheme: dark：原生控件与滚动条走暗色。
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
 
-  const backgroundOf = (selector: string) => page.locator(selector).first()
-    .evaluate((element) => getComputedStyle(element).backgroundColor)
-  const colorOf = (selector: string) => page.locator(selector).first()
-    .evaluate((element) => getComputedStyle(element).color)
+  const styleOf = (selector: string, property: 'backgroundColor' | 'color') => page.locator(selector).first()
+    .evaluate((element, name) => getComputedStyle(element)[name], property)
 
   // 四个面的面阶回到旧灰阶：rail #17181a、主区 #313338（侧栏 #2b2d31 是同一条链上的下一档）。
-  await expect.poll(() => backgroundOf('.guild-rail')).toBe('rgb(23, 24, 26)')
-  await expect.poll(() => backgroundOf('.chat-pane')).toBe('rgb(49, 51, 56)')
+  await expect.poll(() => styleOf('.guild-rail', 'backgroundColor')).toBe('rgb(23, 24, 26)')
+  await expect.poll(() => styleOf('.chat-pane', 'backgroundColor')).toBe('rgb(49, 51, 56)')
 
   // 正文、弱化色、成功色取旧值：#f2f3f5 / #80848e / #23a559。
   await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).color)).toBe('rgb(242, 243, 245)')
-  await expect.poll(() => colorOf('.chat-header .muted-icon')).toBe('rgb(128, 132, 142)')
-  await expect.poll(() => colorOf('.icon-button.toggle-on')).toBe('rgb(35, 165, 89)')
+  await expect.poll(() => styleOf('.chat-header .muted-icon', 'color')).toBe('rgb(128, 132, 142)')
+  await expect.poll(() => styleOf('.icon-button.toggle-on', 'color')).toBe('rgb(35, 165, 89)')
 
   // 滚动条回到旧版可见度 #4e5058。读的是 ::-webkit-scrollbar-thumb 的计算样式，不是 token 本身。
   // 先把指针移开再读：登录按钮点完之后指针正好落在 .message-list 上，会命中 base.css 的
