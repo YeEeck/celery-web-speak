@@ -505,16 +505,24 @@ function openProfileCard(userId: number, trigger: HTMLElement, x: number, y: num
     closeProfileCard(true)
     return
   }
+  // 键盘 Enter 等没有 pointerdown 的入口不会先关掉旧卡；这里补上它的清理回调。
+  // 卡片本身仍交给同一次 <Transition> 的 key 变化：旧卡退场、新卡进场。
+  profileCard.value?.onClose?.()
   closeAccountMenu()
   closeGuildActionMenu()
   closeChannelActionMenu()
   closeMessageActionMenu()
   closeVoiceParticipantActionMenu()
+  // 卡片切换（旧卡还在文档里，通常正由 pointerdown 送进退场）不再起共享元素转场：
+  // 视图转场只拍一次旧快照，而此刻旧卡还没收完——它会被冻在画面里；新卡这半程又被
+  // :css="false" 关掉进场；共享元素的新侧还会挂到旧卡上（见 profileCardElement 的取法）。
+  // 两张卡各走 motion-popover：旧卡收回、新卡弹出。
+  const switchingCards = profileCard.value !== null || profileCardElement(document) !== null
   // 共享元素（票 10 / 12）：触发头像 → 资料卡内自己的 56px 头像。
   // 三条判据在这里现取：不支持或开了减少动态效果时 start 为 null，
   // runSharedTransition 退化成「只做更新」，motion-popover 照常播。
-  const start = sharedTransitionStart(document, window.matchMedia.bind(window))
-  const avatar = sharedAvatarOf(trigger)
+  const start = switchingCards ? null : sharedTransitionStart(document, window.matchMedia.bind(window))
+  const avatar = switchingCards ? null : sharedAvatarOf(trigger)
   let cardElement: HTMLElement | null = null
   profileCardViewTransition.value = runSharedTransition({
     markOld: () => nameSharedElement(avatar),

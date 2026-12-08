@@ -83,9 +83,14 @@ export function sharedAvatarOf(trigger: Element | null | undefined): HTMLElement
   return trigger instanceof HTMLElement ? trigger : null
 }
 
-/** 资料卡根节点。 */
+/**
+ * 资料卡根节点。稳定状态同时最多一张；卡片切换的退场窗口里旧卡还在文档里，
+ * 新卡总是后挂的那一张，所以取最后一个。取第一个会拿到正在退场的旧卡，
+ * 共享元素与收尾就会挂到旧卡身上。
+ */
 export function profileCardElement(root: ParentNode | null | undefined): HTMLElement | null {
-  const element = root?.querySelector?.(PROFILE_CARD_SELECTOR) ?? null
+  const elements = root?.querySelectorAll?.(PROFILE_CARD_SELECTOR)
+  const element = elements !== undefined && elements.length > 0 ? elements[elements.length - 1] : null
   return element instanceof HTMLElement ? element : null
 }
 
