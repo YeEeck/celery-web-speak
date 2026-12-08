@@ -112,7 +112,7 @@ function openParticipantKeyboardMenu(participant: VoiceParticipant, event: Keybo
       <ChevronRight v-else-if="!joined" :size="16" />
     </button>
 
-    <TransitionGroup v-if="joined" name="motion-list" tag="div" class="voice-members">
+    <TransitionGroup v-if="joined" name="motion-roster" tag="div" class="voice-members">
       <div v-for="participant in voice.participants" :key="participant.identity" class="voice-member">
         <button
           :class="['voice-member-main', { 'local-participant': participant.isLocal, active: selectedId === participant.userId }]"

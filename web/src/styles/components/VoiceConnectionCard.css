@@ -8,8 +8,9 @@
      未 connected（连接中 / 重连中）= 凹陷底 --inset + 常规边框 --line + 正文色标题，
        只有圆点走 --connection-state（黄）——这就是下面这条基础规则本身；
      connected = 底、边、标题成对染绿，圆点多一圈光晕（token 见 tokens.css 的 --connection-card-*）。
-   颜色变化走 --t-colors，与仓里其余组件一致：状态切换是淡过去的，不是啪一下换色。 */
-.voice-connection-panel { margin: 6px 8px; min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); transition: var(--t-colors); }
+   颜色变化显式列出 color / background-color / border-color，走 --motion-float + --motion-ease-out，
+   与仓里其余组件一致：状态切换是淡过去的，不是啪一下换色。 */
+.voice-connection-panel { margin: 6px 8px; min-height: 54px; padding: 8px; display: grid; align-content: center; gap: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .voice-connection-summary { min-width: 0; display: flex; align-items: center; gap: 8px; }
 /* 连接态的语言（ADR-0046）：绿点表示「已连上」，且只在这里出现一次——
    文字行不再跟着变绿，同一个事实只用一个信号说。
@@ -19,7 +20,9 @@
    整块着色不会变成「有一行比别的亮」；它说的又是会改变应用行为的事实（麦克风开着、
    别人听得见你），值这一块颜色。底、边、标题三支成对出现，不并入 --success（理由同 --invite-*）。 */
 .voice-connection-panel.connected { --connection-state: var(--success); background: var(--connection-card-bg); border-color: var(--connection-card-border); }
-.connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--connection-state); }
+/* 圆点自身只换底色（isolated 时变灰），已连接时光晕从无到有。
+   两条都属于业务状态切换，走 --motion-float 淡过去，与卡片底色/边框同一节奏。 */
+.connection-indicator { width: 8px; height: 8px; border-radius: 50%; background: var(--connection-state); transition: background-color var(--motion-float) var(--motion-ease-out), box-shadow var(--motion-float) var(--motion-ease-out); }
 /* 光晕只在已连接时出现：3px、22% 的绿，读作「正在工作」而不是一颗发光的球。
    过渡态没有光晕——它连底色都还是中性的，加一圈光会把它读成「已经通了」。
    color-mix 的写法仓里已有先例（.muted-speaking-reminder 的双层 ring、.profile-card-call-button:hover）。 */

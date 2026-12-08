@@ -40,20 +40,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', handleKeyDown))
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop logout-backdrop motion-modal-static" @mousedown.self="cancel">
-      <section ref="panel" class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-confirm-title" aria-describedby="logout-confirm-description" tabindex="-1">
-        <h2 id="logout-confirm-title">退出登录？</h2>
-        <p id="logout-confirm-description">{{ voiceJoined ? '退出后将断开当前语音连接。' : '你需要重新输入账号和密码才能继续使用。' }}</p>
-        <footer>
-          <button ref="cancelButton" class="secondary-button" type="button" :disabled="busy" @click="cancel">取消</button>
-          <button class="danger-button" type="button" :disabled="busy" @click="emit('confirm')">
-            <LoaderCircle v-if="busy" :size="18" class="spin" />
-            <LogOut v-else :size="18" />
-            {{ busy ? '正在退出' : '退出' }}
-          </button>
-        </footer>
-      </section>
-    </div>
-  </Teleport>
+  <div class="modal-backdrop logout-backdrop" @mousedown.self="cancel">
+    <section ref="panel" class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-confirm-title" aria-describedby="logout-confirm-description" tabindex="-1">
+      <h2 id="logout-confirm-title">退出登录？</h2>
+      <p id="logout-confirm-description">{{ voiceJoined ? '退出后将断开当前语音连接。' : '你需要重新输入账号和密码才能继续使用。' }}</p>
+      <footer>
+        <button ref="cancelButton" class="secondary-button" type="button" :disabled="busy" @click="cancel">取消</button>
+        <button class="danger-button" type="button" :disabled="busy" @click="emit('confirm')">
+          <LoaderCircle v-if="busy" :size="18" class="spin" />
+          <LogOut v-else :size="18" />
+          {{ busy ? '正在退出' : '退出' }}
+        </button>
+      </footer>
+    </section>
+  </div>
 </template>

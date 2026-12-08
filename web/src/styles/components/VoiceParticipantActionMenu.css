@@ -8,15 +8,15 @@
 .voice-participant-balance-hint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .voice-participant-audio-row { min-width: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) 46px; align-items: center; gap: 8px; }
 .voice-participant-audio-row input { min-width: 0; }
-.voice-participant-audio-toggle { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; display: inline-grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; transition: var(--t-colors); }
+.voice-participant-audio-toggle { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; display: inline-grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 .voice-participant-audio-toggle:hover { color: var(--text); background: var(--hover); }
 .voice-participant-audio-toggle.muted { color: var(--danger-fg); }
-.voice-participant-volume-value { width: max-content; height: 28px; padding: 0 3px; border: 0; border-radius: 6px; justify-self: end; background: transparent; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; cursor: pointer; transition: var(--t-colors); }
+.voice-participant-volume-value { width: max-content; height: 28px; padding: 0 3px; border: 0; border-radius: 6px; justify-self: end; background: transparent; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), scale var(--motion-dur-spring-snappy) var(--motion-spring-snappy); }
 .voice-participant-volume-value:hover { color: var(--text); background: var(--hover); }
 .voice-participant-volume-value.muted { color: var(--danger-fg); }
 .voice-participant-action-divider { display: block; height: 1px; margin: 4px 6px; background: var(--line); }
 .voice-participant-management { display: grid; gap: 2px; }
-.voice-participant-management button { width: 100%; min-height: 38px; padding: 0 10px; border: 0; border-radius: 6px; display: flex; align-items: center; gap: 9px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; transition: var(--t-colors); }
+.voice-participant-management button { width: 100%; min-height: 38px; padding: 0 10px; border: 0; border-radius: 6px; display: flex; align-items: center; gap: 9px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .voice-participant-management button:hover:not(:disabled), .voice-participant-management button:focus-visible { outline: none; color: var(--text); background: var(--hover); }
 .voice-participant-management button.danger { color: var(--danger-fg); }
 .voice-participant-management button.danger:hover:not(:disabled) { background: rgba(218,55,60,.14); }

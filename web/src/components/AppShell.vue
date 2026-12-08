@@ -28,6 +28,14 @@ import { usePokePromptStore } from '../stores/poke-prompt'
 import { useToastStore } from '../stores/toast'
 import { useVoiceStore, type VoiceParticipant } from '../stores/voice'
 import { useVoiceShortcuts } from '../stores/voice-shortcuts'
+import { isProfileCardSwitch } from '../utils/profile-card-switch'
+import {
+  nameSharedElement,
+  profileCardElement,
+  runSharedTransition,
+  sharedAvatarOf,
+  sharedTransitionStart,
+} from '../utils/view-transition'
 import type { Channel, GuildSummary, Message, UserProfile, User, VersionResponse } from '../types'
 
 const LAST_SEEN_VERSION_KEY = 'cws.lastSeenVersion'
@@ -36,6 +44,10 @@ const app = useAppStore()
 const voice = useVoiceStore()
 const toast = useToastStore()
 const pokePrompts = usePokePromptStore()
+// 展示顺序与数组顺序相反：最新的一条排在最上面，新的一条插进来时旧的才需要往下让位
+// （TransitionGroup 的 move 过渡在这时才真的有事可做）。数组本身保持「旧 → 新」，
+// 因为超出上限时淘汰的是数组里的第一条，也就是最旧的那条。
+const toastsNewestFirst = computed(() => [...toast.toasts].reverse())
 useVoiceShortcuts()
 const channelsOpen = ref(false)
 const membersOpen = ref(false)
@@ -85,8 +97,16 @@ const voiceParticipantActionMenu = ref<{
   trigger: HTMLElement | null
 } | null>(null)
 const participantManagementPending = ref(false)
-const profileCard = ref<{ userId: number; x: number; y: number; trigger: HTMLElement | null; onClose: (() => void) | null; guildId: number | null } | null>(null)
+const profileCard = ref<{ userId: number; x: number; y: number; trigger: HTMLElement | null; onClose: (() => void) | null; guildId: number | null; skipEnterSnap: boolean } | null>(null)
+// 最近一次关闭的卡片。判定窗口与「同一个人重开算不算切换」都在
+// utils/profile-card-switch.ts 里，这里只负责把事实记下来。
+let lastClosedProfileCard: { userId: number; at: number } | null = null
 const profileCardData = ref<UserProfile | null>(null)
+// 共享元素（票 10）只在「真的起了一次视图转场」的那次开合里关掉 Vue 的进出场：
+// 视图转场期间页面自己的 DOM 不被绘制，画面上只有两张快照，而 Vue 的进场第一帧是
+// opacity 0 / scale(.96)——留着它，新快照拍到的就是「头像长成一个看不见的盒子」。
+// 不支持与减少动态效果的路径上 start 为 null，这个标志恒为 false，motion-popover 照常播。
+const profileCardViewTransition = ref(false)
 const profileCardLoading = ref(false)
 const profileCardFailed = ref(false)
 let profileCardVersion = 0
@@ -489,17 +509,73 @@ function openProfileCard(userId: number, trigger: HTMLElement, x: number, y: num
     closeProfileCard(true)
     return
   }
+  // 键盘 Enter 等没有 pointerdown 的入口不会先关掉旧卡；这里补上它的清理回调。
+  // 卡片本身仍交给同一次 <Transition> 的 key 变化：旧卡退场、新卡进场。
+  profileCard.value?.onClose?.()
   closeAccountMenu()
   closeGuildActionMenu()
   closeChannelActionMenu()
   closeMessageActionMenu()
   closeVoiceParticipantActionMenu()
-  profileCard.value = { userId, x, y, trigger, onClose, guildId }
-  profileCardData.value = null
-  profileCardFailed.value = false
-  profileCardLoading.value = true
-  const version = ++profileCardVersion
-  void fetchProfileCard(userId, version)
+  // 卡片切换（旧卡还在文档里，通常正由 pointerdown 送进退场）不再起共享元素转场：
+  // 视图转场只拍一次旧快照，而此刻旧卡还没收完——它会被冻在画面里；新卡这半程又被
+  // :css="false" 关掉进场；共享元素的新侧还会挂到旧卡上（见 profileCardElement 的取法）。
+  // 两张卡各走 motion-popover：旧卡收回、新卡弹出。
+  // 判定本身在 utils/profile-card-switch.ts：它有三个互相纠缠的输入，已经改错过两次。
+  // 返回 true 就两件事一起做——走普通锚点浮层的收回/弹出，并给本次进场挂免吸附标记。
+  // 同一张卡换个触发点重开（成员栏 → 消息头像）不算切换：它是同一张卡在原地重新弹出，
+  // 弹簧必须完整跑完。
+  const switchingCards = isProfileCardSwitch({
+    userId,
+    now: performance.now(),
+    cardOpen: profileCard.value !== null,
+    cardMounted: profileCardElement(document) !== null,
+    lastClosed: lastClosedProfileCard,
+  })
+  // 共享元素（票 10 / 12）：触发头像 → 资料卡内自己的 56px 头像。
+  // 三条判据在这里现取：不支持或开了减少动态效果时 start 为 null，
+  // runSharedTransition 退化成「只做更新」，motion-popover 照常播。
+  const start = switchingCards ? null : sharedTransitionStart(document, window.matchMedia.bind(window))
+  const avatar = switchingCards ? null : sharedAvatarOf(trigger)
+  let cardElement: HTMLElement | null = null
+  profileCardViewTransition.value = runSharedTransition({
+    markOld: () => nameSharedElement(avatar),
+    // 新侧必须在**截新图之前**就位：更新回调里 DOM 一落定浏览器就拍照，等下一帧太晚。
+    // 新侧是卡片内自己的头像（56px），不是整张卡片——挂卡片根会让头像快照被形变到 340px 外框。
+    markNew: () => nameSharedElement(profileCardAvatar(cardElement)),
+    update: async () => {
+      profileCard.value = { userId, x, y, trigger, onClose, guildId, skipEnterSnap: switchingCards }
+      profileCardData.value = null
+      profileCardFailed.value = false
+      profileCardLoading.value = true
+      const version = ++profileCardVersion
+      void fetchProfileCard(userId, version)
+      cardElement = await mountProfileCardElement()
+    },
+    settle: () => {
+      profileCardViewTransition.value = false
+    },
+  }, { start })
+}
+
+// 资料卡里要当共享元素的那颗头像。找不到就返回 null——**绝不回退成整张卡片**：
+// 一旦命名 .profile-card 根节点，浏览器就会把触发头像的快照拉伸到 340px 卡片外框。
+function profileCardAvatar(card: HTMLElement | null): HTMLElement | null {
+  return card?.querySelector<HTMLElement>('.avatar') ?? null
+}
+
+// 等资料卡真的落到「可见且已定位」的那一帧。
+// ProfileCard 的定位在 onMounted 里还要过一次 nextTick 才翻 positioned，而 .profile-card
+// 在 positioned 之前是 visibility: hidden。差这一拍，截新图会拍到一张看不见的卡片。
+// 最多等几拍就放弃（浏览器会退回普通过渡，功能不受影响），不无限循环。
+async function mountProfileCardElement(): Promise<HTMLElement | null> {
+  let element: HTMLElement | null = null
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await nextTick()
+    element = profileCardElement(document)
+    if (element && getComputedStyle(element).visibility === 'visible') return element
+  }
+  return element
 }
 
 async function fetchProfileCard(userId: number, version: number) {
@@ -516,16 +592,58 @@ async function fetchProfileCard(userId: number, version: number) {
   }
 }
 
-function closeProfileCard(restoreFocus = false) {
-  const trigger = profileCard.value?.trigger
-  profileCard.value?.onClose?.()
-  if (profileCard.value) profileCard.value.onClose = null
-  ++profileCardVersion
-  profileCard.value = null
-  profileCardData.value = null
-  profileCardLoading.value = false
-  profileCardFailed.value = false
-  if (restoreFocus) void nextTick(() => trigger?.focus())
+function closeProfileCard(restoreFocus = false, blocksFollowingClick = false) {
+  // 没有开着的卡片就没有共享元素可讲，也不该为此起一次视图转场。
+  // 这个函数被多个 watch 调用（切服务器、缩窄视口、离开抽屉……），用与不用都一样。
+  if (profileCard.value === null) return
+  const trigger = profileCard.value.trigger
+  const closeAction = profileCard.value.onClose ?? null
+  // 旧侧是**此刻还在页面上**的卡片节点；新侧是触发点里的头像。两侧都必须活着且可见：
+  // 离场中的卡片副本不是有效的新侧（它此刻正走退场，拍下来是一片空白）。
+  const cardElement = profileCardElement(document)
+  const avatar = sharedAvatarOf(trigger)
+  // 关闭是被**另一个控件**上的 pointerdown 触发的（点头像开菜单、点设置、点频道行）
+  // → 不启用共享元素转场，直接走普通过渡。
+  // 原因不是审美：指针序列还没走完（click 尚未派发），此刻同步调用
+  // document.startViewTransition() 会让浏览器把那次 click 整个吞掉。实测症状是
+  // 「卡片开着时点头像/设置/频道 → 卡片关了，但那个控件毫无反应」——点一下等于点空。
+  // 在干净页面上单独复现过：pointerdown 里起视图转场，同一个按钮的 click 永不触发。
+  // 点空白处关闭（blocksFollowingClick 为 false）没有这个问题，收回头像的动效照做。
+  const start = blocksFollowingClick
+    ? null
+    : sharedTransitionStart(document, window.matchMedia.bind(window))
+  // 视图转场的更新回调要等浏览器截完旧图才跑；期间用户可能已经打开了另一张卡
+  // （例如键盘切人：先 focus 滚动触发关闭，再按 Enter）。那次打开会同步换掉
+  // profileCard.value——这个时候旧的关闭回调不能再把新卡清掉。
+  const closingCard = profileCard.value
+  lastClosedProfileCard = { userId: closingCard.userId, at: performance.now() }
+  const resetCard = () => {
+    if (profileCard.value !== closingCard) return
+    closeAction?.()
+    if (profileCard.value) profileCard.value.onClose = null
+    ++profileCardVersion
+    profileCard.value = null
+    profileCardData.value = null
+    profileCardLoading.value = false
+    profileCardFailed.value = false
+    if (restoreFocus) void nextTick(() => trigger?.focus())
+  }
+
+  // 共享元素（票 10 / 12）：卡片内头像 → 触发头像。
+  // 状态清空一律挪进 update()：清空会把卡片内容改成空壳（高度当场变），放在 start()
+  // 之前会被拍进**旧**快照——「收回头像」会变成「卡片先自己塌掉再收回」。
+  // 支持路径上卡片在 update() 里同步卸载（Vue 在没有 css 过渡时立即摘），
+  // 所以截新图时它已经不在文档里，「卡片收回头像」不会留一个原地鬼影。
+  profileCardViewTransition.value = runSharedTransition({
+    markOld: () => nameSharedElement(profileCardAvatar(cardElement)),
+    update: async () => {
+      resetCard()
+    },
+    markNew: () => nameSharedElement(avatar),
+    settle: () => {
+      profileCardViewTransition.value = false
+    },
+  }, { start })
 }
 
 function openMemberCard(user: User, trigger: HTMLElement, x: number, y: number, onClose: () => void) {
@@ -538,6 +656,15 @@ function openVoiceParticipantCard(channel: Channel, participant: VoiceParticipan
 
 function openProfileFromMessage(userId: number, trigger: HTMLElement | null, x: number, y: number) {
   openProfileCard(userId, trigger ?? (document.activeElement as HTMLElement) ?? null, x, y, null, app.activeGuildId)
+}
+
+// 离场项一脱流（motion.css 把 leave-active 改成 position: absolute）就不再归 flex 管，
+// 静态位置会落到栈顶：每条自然到期的提示都会先飞到栈顶再淡出。离开前把纵向位置钉成内联
+// top，它才在原地淡出。横向不钉——left 留 auto 时静态位置仍按 align-items: center 居中，
+// 栈宽变化也不会横跳。before-leave 在脱流之前调用，此时 offsetTop 还是布局位置。
+function pinLeavingToastTop(element: Element) {
+  const toastElement = element as HTMLElement
+  toastElement.style.top = `${toastElement.offsetTop}px`
 }
 
 async function copyChannelName(channel: Channel) {
@@ -758,77 +885,108 @@ function closeChangelog() {
 
     <div id="voice-audio-root" aria-hidden="true" />
     <div id="call-audio-root" aria-hidden="true" />
-    <GuildActionMenu
-      v-if="guildActionMenu"
-      :guild="guildActionMenu.guild"
-      :is-platform-admin="app.isPlatformAdmin"
-      :x="guildActionMenu.x"
-      :y="guildActionMenu.y"
-      :align="guildActionMenu.align"
-      :trigger="guildActionMenu.trigger"
-      @close="closeGuildActionMenu"
-      @manage="openGuildAdmin"
-      @platform="openGuildPlatformManagement"
-      @leave="confirmLeaveGuild"
-    />
-    <ChannelActionMenu
-      v-if="channelActionMenu"
-      :channel="channelActionMenu.channel"
-      :unread-count="app.channelReadStates[channelActionMenu.channel.id]?.unreadCount ?? 0"
-      :can-manage="app.isGuildAdmin"
-      :x="channelActionMenu.x"
-      :y="channelActionMenu.y"
-      :trigger="channelActionMenu.trigger"
-      @close="closeChannelActionMenu"
-      @copy="copyChannelName"
-      @mark-read="markChannelRead"
-      @edit="editChannel"
-    />
-    <MessageActionMenu
-      v-if="messageActionMenu"
-      :message="messageActionMenu.message"
-      :can-delete="messageMenuCanDelete"
-      :x="messageActionMenu.x"
-      :y="messageActionMenu.y"
-      :trigger="messageActionMenu.trigger"
-      @close="closeMessageActionMenu"
-      @copy="copyMessageText"
-      @delete="deleteMenuMessage"
-    />
-    <VoiceParticipantActionMenu
-      v-if="voiceParticipantActionMenu && voiceParticipantMenuTarget"
-      :participant="voiceParticipantMenuTarget"
-      :member="voiceParticipantMenuMember"
-      :can-manage="canManageVoiceParticipant"
-      :management-pending="participantManagementPending"
-      :x="voiceParticipantActionMenu.x"
-      :y="voiceParticipantActionMenu.y"
-      :trigger="voiceParticipantActionMenu.trigger"
-      @close="closeVoiceParticipantActionMenu"
-      @server-mute="setParticipantServerMute"
-      @disconnect="disconnectVoiceParticipant"
-    />
-    <ProfileCard
-      v-if="profileCard"
-      :key="profileCard.userId"
-      :user-id="profileCard.userId"
-      :profile="profileCardData"
-      :member="profileCardMember"
-      :loading="profileCardLoading"
-      :failed="profileCardFailed"
-      :x="profileCard.x"
-      :y="profileCard.y"
-      :trigger="profileCard.trigger"
-      :is-self="profileCard.userId === app.user?.id"
-      @close="closeProfileCard"
-    />
-    <div class="action-toast-stack" role="region" aria-live="polite" aria-label="操作反馈">
-      <div v-for="item in toast.toasts" :key="item.id" :class="['action-toast', 'motion-toast-static', item.type]" role="status" @mouseenter="toast.pause(item.id)" @mouseleave="toast.resume(item.id)">
+    <!-- 锚定浮层（票 04）：Teleport 提到这里，被包组件退回单一元素根，
+         <Transition> 放在 <Teleport> 里面（C 型，与 UserControls 的语音菜单同一形态）。
+         DOM 落点没变——仍然挂在 body 下；组件内部的触发点定位逻辑照旧。 -->
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <GuildActionMenu
+          v-if="guildActionMenu"
+          :guild="guildActionMenu.guild"
+          :is-platform-admin="app.isPlatformAdmin"
+          :x="guildActionMenu.x"
+          :y="guildActionMenu.y"
+          :align="guildActionMenu.align"
+          :trigger="guildActionMenu.trigger"
+          @close="closeGuildActionMenu"
+          @manage="openGuildAdmin"
+          @platform="openGuildPlatformManagement"
+          @leave="confirmLeaveGuild"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <ChannelActionMenu
+          v-if="channelActionMenu"
+          :channel="channelActionMenu.channel"
+          :unread-count="app.channelReadStates[channelActionMenu.channel.id]?.unreadCount ?? 0"
+          :can-manage="app.isGuildAdmin"
+          :x="channelActionMenu.x"
+          :y="channelActionMenu.y"
+          :trigger="channelActionMenu.trigger"
+          @close="closeChannelActionMenu"
+          @copy="copyChannelName"
+          @mark-read="markChannelRead"
+          @edit="editChannel"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <MessageActionMenu
+          v-if="messageActionMenu"
+          :message="messageActionMenu.message"
+          :can-delete="messageMenuCanDelete"
+          :x="messageActionMenu.x"
+          :y="messageActionMenu.y"
+          :trigger="messageActionMenu.trigger"
+          @close="closeMessageActionMenu"
+          @copy="copyMessageText"
+          @delete="deleteMenuMessage"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <VoiceParticipantActionMenu
+          v-if="voiceParticipantActionMenu && voiceParticipantMenuTarget"
+          :participant="voiceParticipantMenuTarget"
+          :member="voiceParticipantMenuMember"
+          :can-manage="canManageVoiceParticipant"
+          :management-pending="participantManagementPending"
+          :x="voiceParticipantActionMenu.x"
+          :y="voiceParticipantActionMenu.y"
+          :trigger="voiceParticipantActionMenu.trigger"
+          @close="closeVoiceParticipantActionMenu"
+          @server-mute="setParticipantServerMute"
+          @disconnect="disconnectVoiceParticipant"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <!-- 共享元素（票 10 / 12）：支持视图转场时由它接管这次开合的动效，Vue 的进出场关掉
+           （:css="false"）——否则进场第一帧的 opacity 0 会被拍进新快照。共享元素两侧都是头像
+           （触发头像 ↔ 卡片内 56px 头像），卡片根不参与。
+           不支持与减少动态效果的路径上 profileCardViewTransition 恒为 false，
+           motion-popover 普通过渡原样保留。 -->
+      <Transition name="motion-popover" appear :css="!profileCardViewTransition">
+        <ProfileCard
+          v-if="profileCard"
+          :key="profileCard.userId"
+          :user-id="profileCard.userId"
+          :profile="profileCardData"
+          :member="profileCardMember"
+          :loading="profileCardLoading"
+          :failed="profileCardFailed"
+          :x="profileCard.x"
+          :y="profileCard.y"
+          :trigger="profileCard.trigger"
+          :is-self="profileCard.userId === app.user?.id"
+          :skip-enter-snap="profileCard.skipEnterSnap"
+          @close="closeProfileCard"
+        />
+      </Transition>
+    </Teleport>
+    <!-- 两个栈都走 TransitionGroup：进场插到定位点、旧的平滑让位、离场项脱流后再淡出。
+         两个栈是同一类「浮在最上层的短命提示」，所以共用 motion.css 里的 motion-toast 一组规则。 -->
+    <TransitionGroup name="motion-toast" tag="div" class="action-toast-stack" role="region" aria-live="polite" aria-label="操作反馈" @before-leave="pinLeavingToastTop">
+      <div v-for="item in toastsNewestFirst" :key="item.id" :class="['action-toast', item.type]" role="status" @mouseenter="toast.pause(item.id)" @mouseleave="toast.resume(item.id)">
         <span>{{ item.message }}</span>
         <button class="action-toast-close" type="button" title="关闭" aria-label="关闭提示" @click="toast.dismiss(item.id)"><X :size="14" /></button>
       </div>
-    </div>
-    <div class="poke-prompt-stack" role="region" aria-live="polite" aria-label="戳一下提示">
+    </TransitionGroup>
+    <TransitionGroup name="motion-toast" tag="div" class="poke-prompt-stack" role="region" aria-live="polite" aria-label="戳一下提示" @before-leave="pinLeavingToastTop">
       <div
         v-for="item in pokePrompts.prompts"
         :key="item.id"
@@ -841,22 +999,47 @@ function closeChangelog() {
           <span class="poke-prompt-suffix">戳了你一下</span>
         </span>
       </div>
-    </div>
-    <AccountMenu v-if="accountMenuOpen" :trigger="accountTrigger" @close="closeAccountMenu" @settings="openProfile" @logout="openLogoutDialog" />
-    <LeaveGuildDialog v-if="leaveTarget" :guild="leaveTarget" :busy="leavingGuild" @cancel="closeLeaveGuildDialog" @confirm="leaveGuild" />
-    <LogoutDialog v-if="logoutOpen" :busy="loggingOut" :voice-joined="voice.joined" @cancel="closeLogoutDialog" @confirm="logout" />
-    <ProfilePanel
-      v-if="profileOpen"
-      class="motion-modal-static"
-      :initial-tab="profileInitialTab"
-      :initial-audio-sub-nav="profileInitialAudioSubNav"
-      @close="closeProfile"
-      @changelog="changelogOpen = true"
-    />
-    <GuildAdminPanel v-if="adminOpen" class="motion-modal-static" :initial-tab="adminInitialTab" :initial-channel-id="adminInitialChannelId" @close="closeGuildAdmin" />
-    <PlatformAdminPanel v-if="platformAdminOpen" class="motion-modal-static" @close="platformAdminOpen = false" />
-    <PlatformGuildsPanel v-if="platformOpen" class="motion-modal-static" :initial-guild-id="platformInitialGuildId" :create-on-open="platformCreateOnOpen" @accounts="openPlatformAccounts" @close="platformOpen = false" />
-    <ChangelogModal v-if="changelogOpen" class="motion-modal-static" @close="closeChangelog" />
-    <CallOverlay v-if="voice.callOverlayOpen" />
+    </TransitionGroup>
+    <Teleport to="body">
+      <Transition name="motion-popover" appear>
+        <AccountMenu v-if="accountMenuOpen" :trigger="accountTrigger" @close="closeAccountMenu" @settings="openProfile" @logout="openLogoutDialog" />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-modal">
+        <LeaveGuildDialog v-if="leaveTarget" :guild="leaveTarget" :busy="leavingGuild" @cancel="closeLeaveGuildDialog" @confirm="leaveGuild" />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="motion-modal">
+        <LogoutDialog v-if="logoutOpen" :busy="loggingOut" :voice-joined="voice.joined" @cancel="closeLogoutDialog" @confirm="logout" />
+      </Transition>
+    </Teleport>
+    <Transition name="motion-modal">
+      <ProfilePanel
+        v-if="profileOpen"
+        :initial-tab="profileInitialTab"
+        :initial-audio-sub-nav="profileInitialAudioSubNav"
+        @close="closeProfile"
+        @changelog="changelogOpen = true"
+      />
+    </Transition>
+    <Transition name="motion-modal">
+      <GuildAdminPanel v-if="adminOpen" :initial-tab="adminInitialTab" :initial-channel-id="adminInitialChannelId" @close="closeGuildAdmin" />
+    </Transition>
+    <Transition name="motion-modal">
+      <PlatformAdminPanel v-if="platformAdminOpen" @close="platformAdminOpen = false" />
+    </Transition>
+    <Transition name="motion-modal">
+      <PlatformGuildsPanel v-if="platformOpen" :initial-guild-id="platformInitialGuildId" :create-on-open="platformCreateOnOpen" @accounts="openPlatformAccounts" @close="platformOpen = false" />
+    </Transition>
+    <Transition name="motion-modal">
+      <ChangelogModal v-if="changelogOpen" @close="closeChangelog" />
+    </Transition>
+    <Teleport to="body">
+      <Transition name="motion-modal">
+        <CallOverlay v-if="voice.callOverlayOpen" />
+      </Transition>
+    </Teleport>
   </main>
 </template>

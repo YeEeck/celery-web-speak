@@ -70,56 +70,54 @@ function toggleMute() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="modal-backdrop call-overlay-backdrop motion-modal-static">
-      <section class="call-overlay-panel" role="dialog" aria-modal="true" aria-label="通话浮层">
-        <UserAvatar :name="displayName" :size="72" />
-        <strong class="call-overlay-name">{{ displayName }}</strong>
+  <div class="modal-backdrop call-overlay-backdrop">
+    <section class="call-overlay-panel" role="dialog" aria-modal="true" aria-label="通话浮层">
+      <UserAvatar :name="displayName" :size="72" />
+      <strong class="call-overlay-name">{{ displayName }}</strong>
 
-        <span v-if="voice.callReconnecting" class="call-overlay-status reconnecting">正在重连…</span>
+      <span v-if="voice.callReconnecting" class="call-overlay-status reconnecting">正在重连…</span>
 
-        <template v-else-if="voice.callStatus === 'outgoing'">
-          <span class="call-overlay-status">正在呼叫…</span>
-          <button class="call-action hangup" type="button" title="取消" aria-label="取消" @click="cancel">
+      <template v-else-if="voice.callStatus === 'outgoing'">
+        <span class="call-overlay-status">正在呼叫…</span>
+        <button class="call-action hangup" type="button" title="取消" aria-label="取消" @click="cancel">
+          <PhoneOff :size="20" />
+        </button>
+      </template>
+
+      <template v-else-if="voice.callStatus === 'ringing'">
+        <span class="call-overlay-status">来电</span>
+        <div class="call-overlay-actions">
+          <button class="call-action accept" type="button" title="接听" aria-label="接听" @click="accept">
+            <Phone :size="20" />
+          </button>
+          <button class="call-action reject" type="button" title="拒绝" aria-label="拒绝" @click="reject">
             <PhoneOff :size="20" />
           </button>
-        </template>
+        </div>
+        <button class="call-overlay-block-temporary" type="button" @click="rejectAndBlockTemporarily">
+          暂时屏蔽 24 小时
+        </button>
+      </template>
 
-        <template v-else-if="voice.callStatus === 'ringing'">
-          <span class="call-overlay-status">来电</span>
-          <div class="call-overlay-actions">
-            <button class="call-action accept" type="button" title="接听" aria-label="接听" @click="accept">
-              <Phone :size="20" />
-            </button>
-            <button class="call-action reject" type="button" title="拒绝" aria-label="拒绝" @click="reject">
-              <PhoneOff :size="20" />
-            </button>
-          </div>
-          <button class="call-overlay-block-temporary" type="button" @click="rejectAndBlockTemporarily">
-            暂时屏蔽 24 小时
+      <template v-else-if="voice.callStatus === 'active'">
+        <span class="call-overlay-status">{{ durationLabel }}</span>
+        <div class="call-overlay-actions">
+          <button
+            class="call-action"
+            :class="{ muted: voice.callMicrophoneMuted }"
+            type="button"
+            :title="voice.callMicrophoneMuted ? '取消麦克风静音' : '麦克风静音'"
+            :aria-label="voice.callMicrophoneMuted ? '取消麦克风静音' : '麦克风静音'"
+            @click="toggleMute"
+          >
+            <MicOff v-if="voice.callMicrophoneMuted" :size="20" />
+            <Mic v-else :size="20" />
           </button>
-        </template>
-
-        <template v-else-if="voice.callStatus === 'active'">
-          <span class="call-overlay-status">{{ durationLabel }}</span>
-          <div class="call-overlay-actions">
-            <button
-              class="call-action"
-              :class="{ muted: voice.callMicrophoneMuted }"
-              type="button"
-              :title="voice.callMicrophoneMuted ? '取消麦克风静音' : '麦克风静音'"
-              :aria-label="voice.callMicrophoneMuted ? '取消麦克风静音' : '麦克风静音'"
-              @click="toggleMute"
-            >
-              <MicOff v-if="voice.callMicrophoneMuted" :size="20" />
-              <Mic v-else :size="20" />
-            </button>
-            <button class="call-action hangup" type="button" title="挂断" aria-label="挂断" @click="hangup">
-              <PhoneOff :size="20" />
-            </button>
-          </div>
-        </template>
-      </section>
-    </div>
-  </Teleport>
+          <button class="call-action hangup" type="button" title="挂断" aria-label="挂断" @click="hangup">
+            <PhoneOff :size="20" />
+          </button>
+        </div>
+      </template>
+    </section>
+  </div>
 </template>

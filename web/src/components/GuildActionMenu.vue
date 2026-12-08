@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Gauge, LogOut, ServerCog } from '@lucide/vue'
 import type { GuildSummary } from '../types'
+import { layoutBoxOf } from '../utils/layout-box'
 
 const props = defineProps<{
   guild: GuildSummary
@@ -72,7 +73,8 @@ onMounted(async () => {
   window.addEventListener('resize', closeOnViewportChange)
   window.addEventListener('scroll', closeOnViewportChange, true)
   await nextTick()
-  const bounds = menu.value?.getBoundingClientRect()
+  // 布局盒子而不是 rect：进场过渡的 scale 会让 rect 量到缩放后的尺寸（见 utils/layout-box.ts）。
+  const bounds = layoutBoxOf(menu.value)
   if (!bounds) return
   const margin = 8
   const proposedLeft = props.align === 'end' ? props.x - bounds.width : props.x
@@ -91,20 +93,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <nav
-      ref="menu"
-      class="guild-action-menu motion-popover-static"
-      :class="{ positioned }"
-      :style="{ left: `${left}px`, top: `${top}px` }"
-      role="menu"
-      :aria-label="`${guild.name}的服务器操作`"
-      @keydown="handleKeyDown"
-    >
-      <button v-if="canManage" type="button" role="menuitem" @click="emit('manage', guild)"><Gauge :size="18" />管理控制台</button>
-      <button v-if="isPlatformAdmin" type="button" role="menuitem" @click="emit('platform', guild)"><ServerCog :size="18" />平台服务器管理</button>
-      <span v-if="canLeave && hasPrimaryAction" class="guild-action-divider" role="separator" />
-      <button v-if="canLeave" class="danger" type="button" role="menuitem" @click="emit('leave', guild)"><LogOut :size="18" />离开服务器</button>
-    </nav>
-  </Teleport>
+  <nav
+    ref="menu"
+    class="guild-action-menu"
+    :class="{ positioned }"
+    :style="{ left: `${left}px`, top: `${top}px` }"
+    role="menu"
+    :aria-label="`${guild.name}的服务器操作`"
+    @keydown="handleKeyDown"
+  >
+    <button v-if="canManage" type="button" role="menuitem" @click="emit('manage', guild)"><Gauge :size="18" />管理控制台</button>
+    <button v-if="isPlatformAdmin" type="button" role="menuitem" @click="emit('platform', guild)"><ServerCog :size="18" />平台服务器管理</button>
+    <span v-if="canLeave && hasPrimaryAction" class="guild-action-divider" role="separator" />
+    <button v-if="canLeave" class="danger" type="button" role="menuitem" @click="emit('leave', guild)"><LogOut :size="18" />离开服务器</button>
+  </nav>
 </template>

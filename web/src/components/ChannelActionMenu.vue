@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CheckCheck, Clipboard, Settings } from '@lucide/vue'
 import type { Channel } from '../types'
+import { layoutBoxOf } from '../utils/layout-box'
 
 const props = defineProps<{
   channel: Channel
@@ -70,7 +71,8 @@ onMounted(async () => {
   window.addEventListener('resize', closeOnViewportChange)
   window.addEventListener('scroll', closeOnViewportChange, true)
   await nextTick()
-  const bounds = menu.value?.getBoundingClientRect()
+  // 布局盒子而不是 rect：进场过渡的 scale 会让 rect 量到缩放后的尺寸（见 utils/layout-box.ts）。
+  const bounds = layoutBoxOf(menu.value)
   if (!bounds) return
   const margin = 8
   left.value = Math.min(Math.max(margin, props.x), window.innerWidth - bounds.width - margin)
@@ -88,20 +90,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <nav
-      ref="menu"
-      class="channel-action-menu motion-popover-static"
-      :class="{ positioned }"
-      :style="{ left: `${left}px`, top: `${top}px` }"
-      role="menu"
-      :aria-label="`${channel.name}的频道操作`"
-      @keydown="handleKeyDown"
-    >
-      <button type="button" role="menuitem" @click="emit('copy', channel)"><Clipboard :size="18" />复制频道名称</button>
-      <button v-if="channel.type === 'text'" type="button" role="menuitem" :disabled="!canMarkRead" @click="emit('markRead', channel)"><CheckCheck :size="18" />标记为已读</button>
-      <span v-if="canManage" class="channel-action-divider" role="separator" />
-      <button v-if="canManage" type="button" role="menuitem" @click="emit('edit', channel)"><Settings :size="18" />编辑频道</button>
-    </nav>
-  </Teleport>
+  <nav
+    ref="menu"
+    class="channel-action-menu"
+    :class="{ positioned }"
+    :style="{ left: `${left}px`, top: `${top}px` }"
+    role="menu"
+    :aria-label="`${channel.name}的频道操作`"
+    @keydown="handleKeyDown"
+  >
+    <button type="button" role="menuitem" @click="emit('copy', channel)"><Clipboard :size="18" />复制频道名称</button>
+    <button v-if="channel.type === 'text'" type="button" role="menuitem" :disabled="!canMarkRead" @click="emit('markRead', channel)"><CheckCheck :size="18" />标记为已读</button>
+    <span v-if="canManage" class="channel-action-divider" role="separator" />
+    <button v-if="canManage" type="button" role="menuitem" @click="emit('edit', channel)"><Settings :size="18" />编辑频道</button>
+  </nav>
 </template>

@@ -639,7 +639,7 @@ test('降噪开关的开启态有自己的绿底', async ({ page, isMobile }) =>
   await expect(memberToggle).toHaveCount(1)
   // 移动端成员栏默认收起：点开一次让它进入 active，再读共用类的底。
   if (isMobile) await memberToggle.click()
-  // 移动端是点开后才进入 active，--t-colors 的过渡要轮询到终值再读。
+  // 移动端是点开后才进入 active，颜色过渡（--motion-float）要轮询到终值再读。
   await expect.poll(() => memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(38, 40, 44)')
   const memberBackground = await memberToggle.evaluate((element) => getComputedStyle(element).backgroundColor)
   expect(memberBackground).not.toBe(noiseBackground)
@@ -656,7 +656,7 @@ test('降噪开关的开启态有自己的绿底', async ({ page, isMobile }) =>
 // 已连接整块染绿、过渡态保持中性。断言的都是计算样式与几何，不碰 token 名字、不截图。
 test('连接卡片：已连接成对染绿，过渡态保持中性', async ({ page, isMobile }) => {
   const panel = page.locator('.voice-connection-panel')
-  // 一次采集卡片与它内部三处外部可观察值，供 expect.poll 反复读（面板有 --t-colors 过渡，
+  // 一次采集卡片与它内部三处外部可观察值，供 expect.poll 反复读（面板有 --motion-float 颜色过渡，
   // 切主题 / 切状态后必须轮询到终值，不能读一次中间值）。
   const readCard = () => panel.evaluate((element) => {
     const style = getComputedStyle(element)

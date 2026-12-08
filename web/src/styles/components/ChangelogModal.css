@@ -11,5 +11,5 @@
 .changelog-load-more { min-height: 36px; padding: 0 20px; }
 .changelog-end { color: var(--muted); font-size: 12px; }
 .changelog-error { color: var(--danger-fg); font-size: 13px; text-align: center; padding: 24px 0; }
-.changelog-entry-button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--main); color: var(--text); font-weight: 600; cursor: pointer; transition: var(--t-colors); }
+.changelog-entry-button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--main); color: var(--text); font-weight: 600; cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .changelog-entry-button:hover { background: var(--hover-solid); border-color: var(--brand); }

@@ -4,11 +4,21 @@ body { background: var(--rail); color: var(--text); font-size: 14px; letter-spac
 :where(input, textarea, [contenteditable], a[href], [data-user-content]) { user-select: text; }
 button, input, textarea, select { font: inherit; letter-spacing: 0; }
 button { color: inherit; }
+/* 禁用态的全局基座：全仓禁用按钮的 opacity 落在 .45~.72，一律从 1 淡过去，不是啪一下。
+   为什么挂在 button:disabled（0,1,1）而不是裸 button（0,0,1）：transition 是**整组替换**
+   而不是叠加，任何组件自己的简写（0,1,0 起）都会把裸 button 这条整组盖掉，等于没写；
+   0,1,1 才压得住只写类名的组件简写。
+   颜色三件套必须一起列上：这一档一旦生效，被它盖掉的那个组件简写就不再提供颜色过渡，
+   只写 opacity 会让「禁用瞬间」的文字与底色变成硬切（.channel-action-menu 的禁用态
+   正是同时改 color 的）。scale 不列：禁用按钮的 :active 已被 :not(:disabled) 排除，
+   它永远不会缩放，列上只是噪音。
+   VoiceDeviceMenu 与 ChannelActionMenu 的按钮选择器也是 0,1,1，与这一档打平后按源码
+   顺序胜出，所以那两处各自把 opacity 写进了自己的简写里（见对应文件）。 */
+button:disabled { cursor: not-allowed; opacity: .52; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out), opacity var(--motion-instant) var(--motion-ease-out); }
 /* 占位符：全仓唯一一条。颜色指向提亮后的弱化色（暗色 ≥4.5:1，浅色由票 02 校准），
    显式 opacity:1 是为了抵消 Firefox 默认给占位符降透明度。 */
 ::placeholder { color: var(--faint); opacity: 1; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #8b96ff; outline-offset: 2px; }
-button:disabled { cursor: not-allowed; opacity: .52; }
 h1, h2, h3, p { margin: 0; }
 /* <small> 默认是 UA 的 0.8333em（14px 下 11.67px），不在尺度表里。
    统一落到最小档 11px；各处 .xxx small 的显式档位仍然按选择器权重覆盖它。 */

@@ -1,7 +1,7 @@
 .voice-members { padding: 6px 0 8px 22px; }
 .voice-member { position: relative; }
 .voice-member + .voice-member { margin-top: 2px; }
-.voice-member-main { width: 100%; min-height: 38px; border: 0; border-radius: 6px; padding: 4px 6px; display: flex; gap: 8px; align-items: center; background: transparent; color: var(--muted); cursor: pointer; transition: var(--t-colors); }
+.voice-member-main { width: 100%; min-height: 38px; border: 0; border-radius: 6px; padding: 4px 6px; display: flex; gap: 8px; align-items: center; background: transparent; color: var(--muted); cursor: pointer; transition: color var(--motion-float) var(--motion-ease-out), background-color var(--motion-float) var(--motion-ease-out), border-color var(--motion-float) var(--motion-ease-out); }
 .voice-member-main:hover { background: var(--hover); color: var(--text); }
 .voice-member-main.active { background: var(--active); color: var(--text); }
 .voice-member-main.local-participant { cursor: pointer; }
@@ -12,18 +12,20 @@
    单字重 CJK 面上 600 与 700 都走合成粗体，渲染结果相同（ADR-0051）。
    颜色单独写在名字上、不抬 .voice-member-main：那一层的 --muted 是给随行着色的图标用的
    （麦克风/耳机/背景音），抬到正文色会让图标与名字争注意力。 */
-.voice-member-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-weight: 600; }
+.voice-member-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-weight: 600; transition: color var(--motion-instant) var(--motion-ease-out); }
+/* 说话时名字转绿：跟着音量实时翻转（ADR-0050 的「极短平滑过渡」），不能瞬跳。 */
 .voice-member-name.speaking { color: var(--success); }
 /* 「你」是限定语不是名字本身，跟着名字一起加粗会读成名字的一部分。 */
 .voice-member-name small { color: var(--muted); font-size: 11px; font-weight: 400; }
 .voice-status-icons { display: inline-flex; flex: 0 0 auto; gap: 4px; }
 .voice-status-icon { display: inline-flex; }
-.background-audio-status { color: var(--success); }
+.background-audio-status { color: var(--success); transition: color var(--motion-float) var(--motion-ease-out); }
 .background-audio-status.inactive { color: var(--muted); }
 /* ADR-0030：本地静音以黄色替代对方自身状态色（灰/绿），仅当前用户可见。 */
 .voice-status-icon.local-muted { color: var(--yellow); }
 .quality-bars { width: 16px; height: 14px; display: flex; flex: 0 0 16px; gap: 2px; align-items: flex-end; }
-.quality-bars i { width: 3px; background: var(--faint-icon); border-radius: 6px; }
+/* 信号格随实时网络质量翻转，亮/灭是同一根柱子只换底色，淡过去而不是跳。 */
+.quality-bars i { width: 3px; background: var(--faint-icon); border-radius: 6px; transition: background-color var(--motion-float) var(--motion-ease-out); }
 .quality-bars i:nth-child(1) { height: 5px; }.quality-bars i:nth-child(2) { height: 9px; }.quality-bars i:nth-child(3) { height: 13px; }
 .quality-bars i.lit { background: var(--success); }
 .quality-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-icon); margin: 4px 5px; }

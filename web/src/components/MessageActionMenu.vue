@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Clipboard, Trash2 } from '@lucide/vue'
 import type { Message } from '../types'
+import { layoutBoxOf } from '../utils/layout-box'
 
 const props = defineProps<{
   message: Message
@@ -67,7 +68,8 @@ onMounted(async () => {
   window.addEventListener('resize', closeOnViewportChange)
   window.addEventListener('scroll', closeOnViewportChange, true)
   await nextTick()
-  const bounds = menu.value?.getBoundingClientRect()
+  // 布局盒子而不是 rect：进场过渡的 scale 会让 rect 量到缩放后的尺寸（见 utils/layout-box.ts）。
+  const bounds = layoutBoxOf(menu.value)
   if (!bounds) return
   const margin = 8
   left.value = Math.min(Math.max(margin, props.x), window.innerWidth - bounds.width - margin)
@@ -85,21 +87,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <nav
-      ref="menu"
-      class="message-action-menu motion-popover-static"
-      :class="{ positioned }"
-      :style="{ left: `${left}px`, top: `${top}px` }"
-      role="menu"
-      :aria-label="`消息操作`"
-      @keydown="handleKeyDown"
-    >
-      <button type="button" role="menuitem" @click="emit('copy', message)"><Clipboard :size="18" />复制文本</button>
-      <template v-if="canDelete">
-        <span class="message-action-divider" role="separator" />
-        <button type="button" role="menuitem" class="danger" @click="emit('delete', message)"><Trash2 :size="18" />删除消息</button>
-      </template>
-    </nav>
-  </Teleport>
+  <nav
+    ref="menu"
+    class="message-action-menu"
+    :class="{ positioned }"
+    :style="{ left: `${left}px`, top: `${top}px` }"
+    role="menu"
+    :aria-label="`消息操作`"
+    @keydown="handleKeyDown"
+  >
+    <button type="button" role="menuitem" @click="emit('copy', message)"><Clipboard :size="18" />复制文本</button>
+    <template v-if="canDelete">
+      <span class="message-action-divider" role="separator" />
+      <button type="button" role="menuitem" class="danger" @click="emit('delete', message)"><Trash2 :size="18" />删除消息</button>
+    </template>
+  </nav>
 </template>

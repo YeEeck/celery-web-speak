@@ -5,6 +5,7 @@ import UserAvatar from './UserAvatar.vue'
 import { useAppStore } from '../stores/app'
 import { useToastStore } from '../stores/toast'
 import { useVoiceStore } from '../stores/voice'
+import { layoutBoxOf } from '../utils/layout-box'
 
 const props = defineProps<{ trigger: HTMLElement | null }>()
 const emit = defineEmits<{
@@ -79,7 +80,8 @@ onMounted(async () => {
   window.addEventListener('resize', closeOnViewportChange)
   window.addEventListener('scroll', closeOnViewportChange, true)
   await nextTick()
-  const menuBounds = menu.value?.getBoundingClientRect()
+  // 布局盒子而不是 rect：进场过渡的 scale 会让 rect 量到缩放后的尺寸（见 utils/layout-box.ts）。
+  const menuBounds = layoutBoxOf(menu.value)
   const triggerBounds = props.trigger?.getBoundingClientRect()
   if (!menuBounds || !triggerBounds) return
   const margin = 8
@@ -98,44 +100,42 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
-    <nav
-      id="account-menu"
-      ref="menu"
-      class="account-menu motion-popover-static motion-origin-bottom"
-      :class="{ positioned }"
-      :style="{ left: `${left}px`, top: `${top}px` }"
-      role="menu"
-      aria-label="用户账户操作"
-      @keydown="handleKeyDown"
-    >
-      <header class="account-menu-summary">
-        <UserAvatar :name="app.user!.displayName" :size="40" :status="voice.ownPresenceStatus" :user="app.user ?? undefined" />
-        <span><strong>{{ app.user!.displayName }}</strong><small>@{{ app.user!.username }} · {{ statusLabel() }}</small></span>
-      </header>
-      <span class="account-menu-divider" role="separator" />
-      <section class="account-menu-status" aria-label="在线状态">
-        <h4>在线状态</h4>
-        <button
-          type="button"
-          role="menuitem"
-          :aria-checked="voice.statusSetting === 'auto'"
-          :class="{ active: voice.statusSetting === 'auto' }"
-          @click="changeStatusSetting('auto')"
-        ><span class="status-option-dot online" aria-hidden="true" />自动模式</button>
-        <button
-          type="button"
-          role="menuitem"
-          :aria-checked="voice.statusSetting === 'fixed_away'"
-          :class="{ active: voice.statusSetting === 'fixed_away' }"
-          @click="changeStatusSetting('fixed_away')"
-        ><span class="status-option-dot away" aria-hidden="true" />固定离开</button>
-        <p class="account-menu-status-note">在线状态根据本机语音活动自动判断，仅用于状态显示</p>
-      </section>
-      <span class="account-menu-divider" role="separator" />
-      <button type="button" role="menuitem" @click="emit('settings')"><Settings :size="18" />用户设置</button>
-      <span class="account-menu-divider" role="separator" />
-      <button class="danger" type="button" role="menuitem" @click="emit('logout')"><LogOut :size="18" />退出登录</button>
-    </nav>
-  </Teleport>
+  <nav
+    id="account-menu"
+    ref="menu"
+    class="account-menu motion-origin-bottom"
+    :class="{ positioned }"
+    :style="{ left: `${left}px`, top: `${top}px` }"
+    role="menu"
+    aria-label="用户账户操作"
+    @keydown="handleKeyDown"
+  >
+    <header class="account-menu-summary">
+      <UserAvatar :name="app.user!.displayName" :size="40" :status="voice.ownPresenceStatus" :user="app.user ?? undefined" />
+      <span><strong>{{ app.user!.displayName }}</strong><small>@{{ app.user!.username }} · {{ statusLabel() }}</small></span>
+    </header>
+    <span class="account-menu-divider" role="separator" />
+    <section class="account-menu-status" aria-label="在线状态">
+      <h4>在线状态</h4>
+      <button
+        type="button"
+        role="menuitem"
+        :aria-checked="voice.statusSetting === 'auto'"
+        :class="{ active: voice.statusSetting === 'auto' }"
+        @click="changeStatusSetting('auto')"
+      ><span class="status-option-dot online" aria-hidden="true" />自动模式</button>
+      <button
+        type="button"
+        role="menuitem"
+        :aria-checked="voice.statusSetting === 'fixed_away'"
+        :class="{ active: voice.statusSetting === 'fixed_away' }"
+        @click="changeStatusSetting('fixed_away')"
+      ><span class="status-option-dot away" aria-hidden="true" />固定离开</button>
+      <p class="account-menu-status-note">在线状态根据本机语音活动自动判断，仅用于状态显示</p>
+    </section>
+    <span class="account-menu-divider" role="separator" />
+    <button type="button" role="menuitem" @click="emit('settings')"><Settings :size="18" />用户设置</button>
+    <span class="account-menu-divider" role="separator" />
+    <button class="danger" type="button" role="menuitem" @click="emit('logout')"><LogOut :size="18" />退出登录</button>
+  </nav>
 </template>

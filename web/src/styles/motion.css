@@ -1,18 +1,6 @@
-:where(
-  .primary-button,
-  .secondary-button,
-  .danger-button,
-  .icon-button,
-  .send-button,
-  .account-trigger,
-  .transmission-mode-button,
-  .voice-participant-audio-toggle,
-  .voice-participant-volume-value
-) {
-  transition-property: color, background-color, border-color, scale;
-  transition-duration: var(--dur), var(--dur), var(--dur), var(--motion-instant);
-  transition-timing-function: var(--ease), var(--ease), var(--ease), var(--motion-ease-out);
-}
+/* 按压缩放只有「值」在这里：过渡声明放在各组件自己的 transition 简写里。
+   原因：transition 简写会整组重置，而 :where(...) 的特异性是 0——写在这里会被任何
+   组件的简写盖掉（9 个按钮里 7 个的 scale 曾因此从未生效）。见票 02。 */
 
 :where(
   .primary-button,
@@ -28,30 +16,54 @@
   scale: .98;
 }
 
+/* 退场期间停用浮层内按压反馈的 scale 过渡（票 13）。
+   实测（Chromium 149，8080 生产构建）：点击右上角 X / 确认框「取消」关闭浮层时，按钮松手后的
+   scale 过渡会让面板的 transform 过渡创建后约 16ms 就直接 transitionend（getAnimations() 只剩
+   opacity），计算 transform 第一帧就是终值——用户读作「面板瞬间向下沉一下，然后只剩淡出」。
+   退场中的按钮已经 pointer-events:none，按压反馈没有保留价值；把 transition-property 收窄到
+   颜色三件套并让 scale 立刻归位，面板的位移过渡就恢复。
+   只放在 no-preference：减少动态效果档本来就只过渡透明度，不在这里重新打开任何过渡。 */
+@media (prefers-reduced-motion: no-preference) {
+  [class*="motion-"][class*="-leave-active"] :is(
+    .primary-button,
+    .secondary-button,
+    .danger-button,
+    .icon-button,
+    .send-button,
+    .account-trigger,
+    .transmission-mode-button,
+    .voice-participant-audio-toggle,
+    .voice-participant-volume-value
+  ) {
+    transition-property: color, background-color, border-color;
+    scale: 1;
+  }
+
+  /* 通话浮层的 .call-action 是唯一带 transform hover 过渡的浮层内按钮；退场时一并归位。 */
+  [class*="motion-"][class*="-leave-active"] .call-action {
+    transition-property: color, background-color, border-color;
+    transform: none;
+  }
+}
+
+/* 进场：位移 8px + 缩放 96%（票 07）。旧值 5px + 98% 在 160ms 内跑完，低于感知阈值。
+   过冲自查：8 × 8.3% = 0.66px ≤ 4px，用默认档 snappy。
+   退场不套弹簧：仍是 --motion-exit-float + --motion-exit-ease（120ms，比进场快）。 */
 .motion-popover-enter-active {
   transform-origin: top center;
-  transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-float) var(--motion-ease-out);
+  transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
 }
 
 .motion-popover-leave-active {
   transform-origin: top center;
   pointer-events: none;
-  transition: opacity var(--motion-exit-float) var(--motion-ease-in), transform var(--motion-exit-float) var(--motion-ease-in);
+  transition: opacity var(--motion-exit-float) var(--motion-exit-ease), transform var(--motion-exit-float) var(--motion-exit-ease);
 }
 
 .motion-popover-enter-from,
 .motion-popover-leave-to {
   opacity: 0;
-  transform: translateY(5px) scale(.98);
-}
-
-@keyframes motion-popover-static-in {
-  from { opacity: 0; transform: translateY(5px) scale(.98); }
-}
-
-.motion-popover-static {
-  transform-origin: top center;
-  animation: motion-popover-static-in var(--motion-float) var(--motion-ease-out);
+  transform: translateY(8px) scale(.96);
 }
 
 .motion-popover.motion-origin-bottom,
@@ -80,44 +92,35 @@
 .motion-modal-leave-active {
   pointer-events: none;
   transition-duration: var(--motion-exit-spatial);
-  transition-timing-function: var(--motion-ease-in);
+  transition-timing-function: var(--motion-exit-ease);
 }
 
-.motion-modal-enter-active > :is(section, div),
+/* 面板进场：位移 16px + 缩放 96%（票 07，旧值 8px + 98.5%）。
+   16 × 8.3% = 1.33px ≤ 4px，snappy。退场 160ms、ease-out，不套弹簧。 */
+.motion-modal-enter-active > :is(section, div) {
+  transition: opacity var(--motion-spatial) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
+}
+
 .motion-modal-leave-active > :is(section, div) {
-  transition: opacity var(--motion-spatial) var(--motion-ease-out), transform var(--motion-spatial) var(--motion-ease-out);
+  transition: opacity var(--motion-exit-spatial) var(--motion-exit-ease), transform var(--motion-exit-spatial) var(--motion-exit-ease);
 }
 
-.motion-modal-leave-active > :is(section, div) {
-  transition-duration: var(--motion-exit-spatial);
-  transition-timing-function: var(--motion-ease-in);
-}
-
-.motion-modal-enter-from,
-.motion-modal-leave-to {
-  background-color: transparent;
+/* 背板的透明起点/终点必须连带 `-active` 一起写，才有足够特异性压过组件样式表里的
+   `background` 简写（overlays.css 晚于本文件导入，同特异性下后者胜出，背板会一点都不淡）。
+   合并 active 类还更准确：透明只该在过渡进行中出现。
+   只在允许动效时生效：减少动态效果那一档把 transition-property 收成 opacity，
+   背景色不再被过渡，留着这个透明起点会变成"背板闪一帧"。 */
+@media (prefers-reduced-motion: no-preference) {
+  .motion-modal-enter-active.motion-modal-enter-from,
+  .motion-modal-leave-active.motion-modal-leave-to {
+    background-color: transparent;
+  }
 }
 
 .motion-modal-enter-from > :is(section, div),
 .motion-modal-leave-to > :is(section, div) {
   opacity: 0;
-  transform: translateY(8px) scale(.985);
-}
-
-@keyframes motion-modal-backdrop-in {
-  from { background-color: transparent; }
-}
-
-@keyframes motion-modal-panel-in {
-  from { opacity: 0; transform: translateY(8px) scale(.985); }
-}
-
-.motion-modal-static {
-  animation: motion-modal-backdrop-in var(--motion-spatial) var(--motion-ease-out);
-}
-
-.motion-modal-static > :is(section, div) {
-  animation: motion-modal-panel-in var(--motion-spatial) var(--motion-ease-out);
+  transform: translateY(16px) scale(.96);
 }
 
 .motion-scrim-enter-active,
@@ -128,7 +131,7 @@
 .motion-scrim-leave-active {
   pointer-events: none;
   transition-duration: var(--motion-exit-spatial);
-  transition-timing-function: var(--motion-ease-in);
+  transition-timing-function: var(--motion-exit-ease);
 }
 
 .motion-scrim-enter-from,
@@ -136,66 +139,76 @@
   opacity: 0;
 }
 
-.motion-drawer-right-enter-active,
-.motion-drawer-right-leave-active {
-  transition: opacity var(--motion-spatial) var(--motion-ease-out);
+/* 两个提示栈共用这一组：操作反馈（.action-toast-stack）与戳一下（.poke-prompt-stack）。
+   -enter/leave 管增删，-move 管增删之后其余项的归位（TransitionGroup 的 FLIP）；
+   leave-active 把离场项脱流，否则它占着的那一格消失时其余项会先跳一下。 */
+/* 进场：位移 12px + 缩放 96%（票 07，旧值 -8px + 98%）。
+   **方向取负**（起点在落点上方 12px，往下落定）：设计文档「空间关系」写的是
+   「Toast 从页面顶部进入（位移 12px）」，而栈本身固定在 top:16px，从页面顶部进来
+   就是自上方落入；改前实现也是 -8px。spec 的数值表写的是「translateY 12px」，
+   与设计文档方向相反——那张表在把量级从 8 放大到 12 时把符号丢了，以设计文档为准。
+   退场沿同一方向返回（-12px），与进场方向一致。
+   过冲自查：12 × 8.3% = 1.0px ≤ 4px，snappy。
+   -move（增删后其余项归位）不套弹簧：它位移可能远超 16px（关掉栈顶那条时其余项要挪两格），
+   套 snappy 会直接越过 4px 封顶。退场沿用 exit-float + ease-out。 */
+.motion-toast-enter-active {
+  transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
 }
 
-.motion-drawer-right-leave-active {
-  pointer-events: none;
-  transition-duration: var(--motion-exit-spatial);
-  transition-timing-function: var(--motion-ease-in);
-}
-
-.motion-drawer-right-enter-active > .member-list,
-.motion-drawer-right-leave-active > .member-list {
-  transition: transform var(--motion-spatial) var(--motion-ease-out);
-}
-
-.motion-drawer-right-leave-active > .member-list {
-  transition-duration: var(--motion-exit-spatial);
-  transition-timing-function: var(--motion-ease-in);
-}
-
-.motion-drawer-right-enter-from,
-.motion-drawer-right-leave-to {
-  opacity: 0;
-}
-
-.motion-drawer-right-enter-from > .member-list,
-.motion-drawer-right-leave-to > .member-list {
-  transform: translateX(100%);
-}
-
-.motion-toast-enter-active,
 .motion-toast-leave-active,
 .motion-toast-move {
   transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-float) var(--motion-ease-out);
 }
 
 .motion-toast-leave-active {
+  transition-duration: var(--motion-exit-float);
+  transition-timing-function: var(--motion-exit-ease);
+}
+
+/* 离场项脱流。这两条必须带上栈前缀才有足够特异性：.action-toast 自己写着
+   position: relative / pointer-events: auto（同 0,1,0），而 components/AppShell.css
+   晚于本文件导入——同特异性下后者胜出，裸写会被整条盖掉（票 03 的背板踩过同一个坑，
+   实测此时离场项仍占着那一格，其余项只能在它被摘掉时跳一下）。 */
+.action-toast-stack > .motion-toast-leave-active,
+.poke-prompt-stack > .motion-toast-leave-active {
   position: absolute;
   pointer-events: none;
-  transition-duration: var(--motion-exit-float);
-  transition-timing-function: var(--motion-ease-in);
 }
 
 .motion-toast-enter-from,
 .motion-toast-leave-to {
   opacity: 0;
-  transform: translateY(-8px) scale(.98);
+  transform: translateY(-12px) scale(.96);
 }
 
+/* 强调动作：两个提示栈里只有「戳一下」套 bouncy（23.3% / 520ms）——它是唯一以「吸引注意」
+   为目的的面。过冲自查：12 × 23.3% = 2.80px ≤ 4px。操作反馈 Toast 仍是 snappy。
+   带上栈前缀是为了压过上面那条 0,1,0 的进场规则。 */
+.poke-prompt-stack > .motion-toast-enter-active {
+  transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-dur-spring-bouncy) var(--motion-spring-bouncy);
+}
+
+/* 内容切换：位移 3px → 8px（票 07）。触发面是页签/子页签切换与登录注册模式切换，
+   都属于可打断的进出场，所以保持 transition（不是 keyframes）。
+   过冲自查：8 × 8.3% = 0.66px ≤ 4px，snappy。 */
+
 .motion-content-enter-active {
-  transition: opacity var(--motion-instant) var(--motion-ease-out), transform var(--motion-instant) var(--motion-ease-out);
+  transition: opacity var(--motion-instant) var(--motion-ease-out), transform var(--motion-instant) var(--motion-spring-snappy);
 }
 
 .motion-content-enter-from {
   opacity: 0;
-  transform: translateY(3px);
+  transform: translateY(8px);
 }
 
-.motion-list-enter-active,
+/* 普通列表（服务器、频道、成员、邀请码）：位移 4px → 8px（票 07）+ snappy 进场。
+   过冲自查：8 × 8.3% = 0.66px ≤ 4px。
+   -move 不套弹簧：归位位移可以是好几格（远超 16px），套 snappy 会直接越封顶。
+   退场沿用 exit-float + ease-out（不套弹簧）。 */
+.motion-list-enter-active {
+  transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-dur-spring-snappy) var(--motion-spring-snappy);
+}
+
 .motion-list-leave-active,
 .motion-list-move {
   transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-float) var(--motion-ease-out);
@@ -203,24 +216,49 @@
 
 .motion-list-leave-active {
   pointer-events: none;
+  transition-duration: var(--motion-exit-float);
+  transition-timing-function: var(--motion-exit-ease);
 }
 
 .motion-list-enter-from,
 .motion-list-leave-to {
   opacity: 0;
+  transform: translateY(-8px);
+}
+
+/* 高频面例外：语音参与者列表（VoiceChannel 的 .voice-members 分组）不套弹簧，
+   位移也保持原来的 4px——它出现在高频事件上，过冲与更大的位移都会变成噪声。
+   这里单独一组词是因为它和普通列表共用 TransitionGroup 的类名前缀做不到区分；
+   语义上它属于设计文档「实时内容」，不属于「普通列表」。 */
+.motion-roster-enter-active,
+.motion-roster-leave-active,
+.motion-roster-move {
+  transition: opacity var(--motion-float) var(--motion-ease-out), transform var(--motion-float) var(--motion-ease-out);
+}
+
+.motion-roster-leave-active {
+  pointer-events: none;
+}
+
+.motion-roster-enter-from,
+.motion-roster-leave-to {
+  opacity: 0;
   transform: translateY(-4px);
 }
 
 @keyframes motion-content-in {
-  from { opacity: 0; transform: translateY(3px); }
+  from { opacity: 0; transform: translateY(8px); }
 }
 
+/* 内容切换（页签/子页签/登录注册模式、以及局部条件反馈区）保持 100ms 预算——设计文档
+   「内容切换」节要求约 100ms 的淡入且「动效不得延迟新内容进入可操作状态」，所以这里**不换时长**，
+   只把无过冲的 ease-out 换成 snappy 弹簧（小位移面用 snappy）。8px × 8.3% = 0.66px 过冲 ≤ 4px。 */
 .motion-content-in {
-  animation: motion-content-in var(--motion-instant) var(--motion-ease-out);
+  animation: motion-content-in var(--motion-instant) var(--motion-spring-snappy);
 }
 
 :where(.form-error, .form-success, .voice-control-error, .voice-preference-feedback, .guild-delete-confirmation, .account-delete-confirm) {
-  animation: motion-content-in var(--motion-instant) var(--motion-ease-out);
+  animation: motion-content-in var(--motion-instant) var(--motion-spring-snappy);
 }
 
 @keyframes motion-message-in {
@@ -236,10 +274,6 @@
   50% { opacity: 1; }
 }
 
-@keyframes motion-fade-in {
-  from { opacity: 0; }
-}
-
 @keyframes motion-scrim-static-in {
   from { opacity: 0; }
 }
@@ -248,23 +282,73 @@
   from { transform: translateX(100%); }
 }
 
-@keyframes motion-toast-static-in {
-  from { opacity: 0; transform: translateY(-8px) scale(.98); }
-}
-
 .motion-scrim-static {
   animation: motion-scrim-static-in var(--motion-spatial) var(--motion-ease-out);
 }
 
+/* 移动端右侧成员抽屉（AppShell 的成员抽屉，裸 v-if + keyframes）。
+   抽屉位移是元素自身宽度的 100%（min(300px, 86vw)，Pixel 7 上实测 300px）：
+   subtle 的 1.5% 已是 4.5px > 4px 封顶，所以这里保持无过冲缓动、不套弹簧。
+   264px 的成员栏在桌面用 grid-template-columns 收放，那里套 subtle（见 AppShell.css）。 */
 .motion-drawer-right-static > .member-list {
   animation: motion-drawer-right-static-in var(--motion-spatial) var(--motion-ease-out);
 }
 
-.motion-toast-static {
-  animation: motion-toast-static-in var(--motion-float) var(--motion-ease-out);
+/* 共享元素转场（票 10 / 12）：触发头像 ↔ 卡片内自己的 56px 头像。
+   伪元素挂在文档根上，选择器里的标识与 src/utils/view-transition.ts 的 SHARED_ELEMENT_NAME 对齐。
+   时长与曲线走 --motion-*。**不套弹簧**：这是一次大位移面（触发头像 34–42px ↔ 卡片内头像 56px），
+   按规格的过冲封顶（4px）与票 07 对 264px 成员栏的同一判断，大位移面只能用不过冲曲线。
+   覆盖的只是时长与曲线，UA 的淡入淡出原样保留——两端形状不同，交叉淡变是唯一成立的衔接。 */
+::view-transition-group(motion-shared-avatar) {
+  animation-duration: var(--motion-spatial);
+  animation-timing-function: var(--motion-ease-out);
 }
 
+::view-transition-old(motion-shared-avatar),
+::view-transition-new(motion-shared-avatar) {
+  animation-duration: var(--motion-spatial);
+  animation-timing-function: var(--motion-ease-out);
+}
+
+/* 减少动态效果（票 09）：整体替换，不逐条覆盖。
+   三层都作用在「词汇」上，而不是逐个动效类：
+   ① tokens.css 里三条弹簧换成线性等价物、全部时长压到 80ms —— 引用 token 的面自动退化；
+   ② 下面把进场/退场的起点（transform / scale）整体归零，并让所有动效词条只过渡透明度；
+   ③ 带位移的 keyframes 原地重写成只淡入 —— keyframes 里的 translateY 没法靠 token 替换，
+      但重写**同名** keyframes 可以改掉起点，引用它的类一条都不用动。
+   票 01 那张逐个类名列 transition-property / transition-duration 的清单删掉了：新增动效面
+   不会自动进那份清单，正是「逐条覆盖容易漏」的样本。这里也不再需要它 —— 时长走 token，
+   透明度那条过渡仍在，变形那条因为起点已归零而没有可动的东西。 */
 @media (prefers-reduced-motion: reduce) {
+  /* ① 起点归零：所有动效面的 translateY / translateX / scale 进场起点取消。
+     `> *` 是给「动的是面板、不是根节点」的弹层与抽屉用的
+     （.motion-modal-enter-from > :is(section, div)、... > .member-list）。
+     选择器用动效词汇的通配前缀而不是类名清单：以后新增的 motion-* 面自动被覆盖。 */
+  [class*="motion-"][class*="-enter-from"],
+  [class*="motion-"][class*="-leave-to"],
+  [class*="motion-"][class*="-enter-from"] > *,
+  [class*="motion-"][class*="-leave-to"] > * {
+    transform: none;
+    scale: 1;
+  }
+
+  /* ② 只保留透明度：所有动效词条（-enter-active / -leave-active / -move）不再过渡
+     transform 与 scale。这同时覆盖 TransitionGroup 的 FLIP（-move）：列表直接归位，
+     不做位移滑动。透明度那一条还在，时长由 tokens.css 压到 80ms。
+     属性选择器写两遍是要把特异性抬到 0,2,0：`-active > :is(section, div)`、
+     `.poke-prompt-stack > .motion-toast-enter-active` 都是 0,2,0，单写一遍压不住
+     （这是本仓库踩过四次的同特异性陷阱）。抬到同一档后靠「本文件更靠后」取胜。 */
+  [class*="motion-"][class*="-enter-active"],
+  [class*="motion-"][class*="-leave-active"],
+  [class*="motion-"][class*="-move"],
+  [class*="motion-"][class*="-enter-active"] > *,
+  [class*="motion-"][class*="-leave-active"] > *,
+  [class*="motion-"][class*="-move"] > * {
+    transition-property: opacity;
+  }
+
+  /* 按压反馈的**值**本身也要归零（不只是过渡）：否则 .98 的缩放在 80ms 里仍是一段缩放。
+     与「只过渡透明度」同特异性，写在后面胜出。 */
   :where(
     .primary-button,
     .secondary-button,
@@ -279,55 +363,26 @@
     scale: 1;
   }
 
-  .motion-popover-enter-active,
-  .motion-popover-leave-active,
-  .motion-modal-enter-active,
-  .motion-modal-leave-active,
-  .motion-modal-enter-active > :is(section, div),
-  .motion-modal-leave-active > :is(section, div),
-  .motion-scrim-enter-active,
-  .motion-scrim-leave-active,
-  .motion-drawer-right-enter-active,
-  .motion-drawer-right-leave-active,
-  .motion-drawer-right-enter-active > .member-list,
-  .motion-drawer-right-leave-active > .member-list,
-  .motion-toast-enter-active,
-  .motion-toast-leave-active,
-  .motion-toast-move,
-  .motion-content-enter-active,
-  .motion-list-enter-active,
-  .motion-list-leave-active,
-  .motion-list-move {
-    transition-duration: 80ms;
-    transition-property: opacity;
+  /* ③ 同名 keyframes 重写成只淡入：起点里的位移整段消失，时长与曲线仍由引用处的
+     animation 简写决定（现在都是 80ms + 线性）。 */
+  @keyframes motion-content-in {
+    from { opacity: 0; }
   }
 
-  .motion-popover-enter-from,
-  .motion-popover-leave-to,
-  .motion-modal-enter-from > :is(section, div),
-  .motion-modal-leave-to > :is(section, div),
-  .motion-drawer-right-enter-from > .member-list,
-  .motion-drawer-right-leave-to > .member-list,
-  .motion-toast-enter-from,
-  .motion-toast-leave-to,
-  .motion-content-enter-from,
-  .motion-list-enter-from,
-  .motion-list-leave-to {
-    transform: none;
+  @keyframes motion-message-in {
+    from { opacity: 0; }
   }
 
-  .motion-modal-static,
-  .motion-modal-static > :is(section, div),
-  .motion-popover-static,
-  .motion-scrim-static,
-  .motion-drawer-right-static > .member-list,
-  .motion-toast-static,
-  .motion-content-in,
-  :where(.form-error, .form-success, .voice-control-error, .voice-preference-feedback, .guild-delete-confirmation, .account-delete-confirm),
-  .virtual-message-row.live-message .message-row {
-    animation: motion-fade-in 80ms linear;
+  @keyframes motion-scrim-static-in {
+    from { opacity: 0; }
   }
 
+  @keyframes motion-drawer-right-static-in {
+    from { opacity: 0; }
+  }
+
+  /* 加载指示退化为低频明暗变化，不旋转。.spin 的 animation 简写在组件样式表里
+     （UserControls.css 晚于本文件导入），所以必须带 !important。 */
   .spin {
     animation: motion-pulse 1.4s ease-in-out infinite !important;
   }
