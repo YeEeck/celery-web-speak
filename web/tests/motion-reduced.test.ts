@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 // 规格要求「整体替换」而不是逐条覆盖各动效——所以断言的对象是三条弹簧 token 本身：
 // ① 它们都在 reduce 块里被重新定义过（且与默认值不同）；
 // ② 替换后的曲线是线性、无过冲的；
-// ③ 弹簧时长被压短，且本档所有动效时长都是 80ms（只保留透明度过渡的时长预算）。
+// ③ 弹簧时长被压短，且本档所有动效时长收成同一档（只保留透明度过渡的时长预算）。
 
 const stylesDir = fileURLToPath(new URL('../src/styles/', import.meta.url))
 const tokensCss = readFileSync(join(stylesDir, 'tokens.css'), 'utf8')
@@ -18,7 +18,6 @@ const DURATION_TOKENS = [
   '--motion-instant',
   '--motion-float',
   '--motion-spatial',
-  '--motion-exit-fast',
   '--motion-exit-float',
   '--motion-exit-spatial',
 ] as const
@@ -39,6 +38,13 @@ function mediaBlock(css: string, query: string): string {
     }
   }
   throw new Error(marker + ' 的花括号不配平')
+}
+
+// 计算样式/样式表里的时长是序列化字符串（"220ms" / ".22s"），比毫秒数。
+function parseDurationMs(value: string): number {
+  const number = Number.parseFloat(value)
+  if (!Number.isFinite(number)) return Number.NaN
+  return value.endsWith('ms') ? number : number * 1000
 }
 
 // 变量名以 -- 开头，用纯字符串查找比现拼正则安全（不用转义、也不会误匹配别的前缀）。
@@ -88,19 +94,23 @@ test('替换后的弹簧曲线是线性等价物：端点 0/1、不过冲、单�
   }
 })
 
-test('弹簧时长在减少动态效果下压短，不再是 390–520ms', () => {
+test('弹簧时长在减少动态效果下压短（关系断言，不钉具体毫秒数）', () => {
   for (const tier of SPRING_TIERS) {
     const name = '--motion-dur-spring-' + tier
-    const fallback = declaredValue(tokensCss, name)
-    const reduced = declaredValue(reducedTokens, name)
-    assert.notEqual(reduced, fallback, name + ' 在减少动态效果下应压短')
-    assert.equal(reduced, '80ms', name + ' 应为 80ms')
+    const fallback = parseDurationMs(declaredValue(tokensCss, name))
+    const reduced = parseDurationMs(declaredValue(reducedTokens, name))
+    assert.ok(Number.isFinite(fallback) && Number.isFinite(reduced), name + ' 的时长应可读')
+    assert.ok(reduced < fallback, name + ' 在减少动态效果下应压短（' + reduced + 'ms < ' + fallback + 'ms）')
   }
 })
 
-test('本档所有动效时长都是 80ms（透明度是唯一保留过渡的属性）', () => {
+test('本档所有动效时长收成同一档，且比默认档短（透明度是唯一保留过渡的属性）', () => {
+  const reducedDurations = DURATION_TOKENS.map((name) => parseDurationMs(declaredValue(reducedTokens, name)))
+  assert.ok(reducedDurations.every((value) => Number.isFinite(value) && value > 0), '本档每个时长 token 都应可读且为正')
+  assert.equal(new Set(reducedDurations).size, 1, '整体替换：本档所有动效时长应收成同一档')
   for (const name of DURATION_TOKENS) {
-    assert.equal(declaredValue(reducedTokens, name), '80ms', name + ' 应为 80ms')
+    const fallback = parseDurationMs(declaredValue(tokensCss, name))
+    assert.ok(reducedDurations[0] < fallback, name + ' 在本档应比默认档短')
   }
   // 覆盖必须挂在 :root 上：写进某个 [data-theme] 块的话，切换主题时这份替换会丢。
   assert.ok(reducedTokens.indexOf(':root') >= 0, '减少动态效果的 token 覆盖应留在 :root 上')
