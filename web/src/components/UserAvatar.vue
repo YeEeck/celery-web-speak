@@ -41,7 +41,9 @@ watch(() => imageUrl.value, () => { imgFailed.value = false })
 <template>
   <span class="avatar-wrap" :style="{ width: `${size}px`, height: `${size}px` }">
     <img v-if="showImage" class="avatar profile-avatar" :src="imageUrl" alt="" @error="imgFailed = true" />
-    <span v-else class="avatar" :style="{ backgroundColor: color, fontSize: `${Math.max(12, size * 0.42)}px` }">{{ initial }}</span>
+    <span v-else class="avatar" :style="{ backgroundColor: color, fontSize: `${Math.max(12, size * 0.42)}px` }">
+      <span class="avatar-initial">{{ initial }}</span>
+    </span>
     <span v-if="status" :class="['presence-dot', `${status}-dot`]" :aria-label="statusLabels[status]" />
   </span>
 </template>
