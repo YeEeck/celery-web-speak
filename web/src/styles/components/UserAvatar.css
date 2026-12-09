@@ -1,5 +1,12 @@
 .avatar-wrap { position: relative; flex: 0 0 auto; display: inline-block; }
 .avatar { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; color: white; font-weight: 750; }
+/* 首字母按 cap 高做光学居中：place-items 居中的是行盒，行盒中心由字体的
+   ascent/descent 决定；Noto Sans SC / Segoe UI 这类 ascent 偏大的字体上，
+   (ascent − descent − capHeight) / 2 会让大写字母下沉约 0.05em（56px 头像
+   约 1.25px），只改 line-height 消不掉。把行盒裁到 cap 顶边与 alphabetic
+   基线，再由 .avatar 居中这个盒子。text-box-trim 只作用于块容器，所以首字母
+   必须包一层块级 .avatar-initial；不支持的浏览器退回行盒居中，与改动前一致。 */
+.avatar-initial { display: block; text-box-trim: trim-both; text-box-edge: cap alphabetic; }
 /* 状态点钉在头像圆的 45° 边上，而不是方形包裹层的右下角。圆周点到外接方框
    右边/下边的距离 = 半径 × (1 − 1/√2) ≈ 14.645% 边长；translate 再把 11px
    状态点的中心推回这个圆周点，头像放大后也不会悬在方框角上。 */

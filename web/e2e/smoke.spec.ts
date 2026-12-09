@@ -1693,6 +1693,66 @@ test('GIF 头像原样上传、跳过裁剪器且以动图存储', async ({ page
   await expect(page.locator('.avatar-trigger img.profile-avatar')).toHaveCount(0)
 })
 
+// 字母头像的光学居中（见 UserAvatar.css 的 .avatar-initial）：行盒居中居的是字体
+// ascent/descent 的中点，Noto Sans SC / Segoe UI 这类 ascent 偏大的字体会把大写
+// 首字母压到几何中心以下。CI 的 DejaVu 本身接近居中，截图对比钉不住这个回归；
+// 这里改为断言与字体无关的几何：首字母盒就是 1cap，且盒中心与头像中心重合。
+test('默认字母头像的首字母在头像框内垂直居中', async ({ page, request, isMobile }, testInfo) => {
+  await request.post('/api/auth/login', { data: { username, password } })
+  const guildID = await firstJoinedGuildID(request)
+  const suffix = `${Date.now().toString(36)}_${isMobile ? 'm' : 'd'}_${testInfo.workerIndex}`
+  const account = {
+    username: `avatar_center_${suffix}`,
+    displayName: `Avatar ${suffix.slice(-4)}`,
+    password: 'member-password-123',
+  }
+  const member = await createGuildMember(request, guildID, account)
+  try {
+    await page.reload()
+    await expect(page.getByRole('heading', { name: '文字聊天', exact: true })).toBeVisible()
+    if (isMobile) {
+      await page.getByRole('button', { name: /成员列表/ }).click()
+      await expect(page.locator('.member-list.drawer')).toBeVisible()
+    }
+    const memberList = isMobile ? page.locator('.member-list.drawer') : page.locator('.app-shell > .member-list')
+    await memberList.locator('.member-row', { hasText: account.displayName }).click()
+    const card = page.getByRole('dialog', { name: `${account.displayName}的个人信息卡片` })
+    await expect(card).toBeVisible()
+    const avatar = card.locator('.profile-card-header .avatar-wrap .avatar')
+    const initial = avatar.locator('.avatar-initial')
+    await expect(initial, '无头像成员应回退到字母头像').toHaveText('A')
+
+    const geometry = await avatar.evaluate((element) => {
+      const initialElement = element.querySelector<HTMLElement>('.avatar-initial')
+      if (!initialElement) throw new Error('字母头像缺少 .avatar-initial')
+      const avatarBox = element.getBoundingClientRect()
+      const initialBox = initialElement.getBoundingClientRect()
+      const style = getComputedStyle(initialElement)
+      // 同一字体下的 cap 高度，用来验证行盒确实被裁到首字母的 cap 盒，而不是整条行盒。
+      const probe = document.createElement('span')
+      probe.style.cssText = 'position:absolute;visibility:hidden;width:0;height:1cap'
+      element.append(probe)
+      const capHeight = probe.getBoundingClientRect().height
+      probe.remove()
+      return {
+        textBoxTrim: style.textBoxTrim,
+        textBoxEdge: style.textBoxEdge,
+        avatarCenter: avatarBox.top + avatarBox.height / 2,
+        initialCenter: initialBox.top + initialBox.height / 2,
+        initialHeight: initialBox.height,
+        capHeight,
+      }
+    })
+    expect(geometry.textBoxTrim).toBe('trim-both')
+    expect(geometry.textBoxEdge).toBe('cap alphabetic')
+    expect(Math.abs(geometry.initialHeight - geometry.capHeight), '首字母盒应等于 cap 高').toBeLessThanOrEqual(1)
+    expect(Math.abs(geometry.initialCenter - geometry.avatarCenter), '首字母盒中心应与头像中心重合').toBeLessThanOrEqual(0.5)
+  } finally {
+    const response = await deletePlatformUser(request, member.id, account.username)
+    expect(response.ok()).toBeTruthy()
+  }
+})
+
 test('操作提示音默认开启并持久化到浏览器', async ({ page, isMobile }) => {
   await openUserSettings(page)
   await page.getByRole('button', { name: '音效', exact: true }).click()
