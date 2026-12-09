@@ -1743,20 +1743,6 @@ test('外观模式与强调色持久化到浏览器', async ({ page, isMobile })
   const modeCards = page.locator('.theme-mode-group button')
   await expect(modeCards).toHaveText(['亮色', '灰色', '黑色'])
 
-  // 灰色卡下方的对比度提示：文案可见，且排在「强调色」标题之前（用户读到的顺序），
-  // 断言的是可观察的先后，不是 DOM 兄弟顺序或 className。
-  const grayHint = page.locator('.profile-hint', { hasText: '灰色保留重构前的色值，部分文字对比度低于当前版本。' })
-  await expect(grayHint).toBeVisible()
-  const accentHeading = page.getByRole('heading', { name: '强调色' })
-  await expect(accentHeading).toBeVisible()
-  const [hintHandle, headingHandle] = await Promise.all([grayHint.elementHandle(), accentHeading.elementHandle()])
-  if (!hintHandle || !headingHandle) throw new Error('找不到灰色的对比度提示或「强调色」标题')
-  const hintBeforeAccent = await hintHandle.evaluate(
-    (element, heading) => (element.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-    headingHandle,
-  )
-  expect(hintBeforeAccent).toBe(true)
-
   await page.getByRole('button', { name: '亮色', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect.poll(() => page.evaluate(() => localStorage.getItem('cws.theme.mode'))).toBe('light')

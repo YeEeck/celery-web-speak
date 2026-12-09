@@ -410,7 +410,6 @@ const accentSwatches: { value: 'indigo' | 'green' | 'rose' | 'amber'; label: str
           <div class="theme-mode-group">
             <button v-for="mode in themeModes" :key="mode.value" :class="{ active: theme.mode === mode.value }" @click="theme.setMode(mode.value)">{{ mode.label }}</button>
           </div>
-          <p class="profile-hint">灰色保留重构前的色值，部分文字对比度低于当前版本。</p>
           <h3><Palette :size="18" />强调色</h3>
           <div class="accent-swatches">
             <button v-for="swatch in accentSwatches" :key="swatch.value" :class="['accent-swatch', { active: theme.accent === swatch.value }]" :title="swatch.label" :aria-label="swatch.label" @click="theme.setAccent(swatch.value)">
