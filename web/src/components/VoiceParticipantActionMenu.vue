@@ -81,7 +81,7 @@ onBeforeUnmount(() => {
     @keydown="handleKeyDown"
   >
     <header class="voice-participant-action-header">
-      <UserAvatar :name="participant.name" :size="34" :user="member ?? undefined" />
+      <UserAvatar :name="participant.name" :size="30" :user="member ?? undefined" />
       <span><strong>{{ participant.name }}</strong><small>语音参与者</small></span>
     </header>
 
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
           :title="participant.microphoneMuted ? '恢复麦克风声音' : '关闭麦克风声音'"
           :aria-label="participant.microphoneMuted ? '恢复麦克风声音' : '关闭麦克风声音'"
           @click="voice.toggleParticipantMicrophoneMute(participant.userId)"
-        ><component :is="participant.microphoneMuted ? MicOff : Mic" :size="18" /></button>
+        ><component :is="participant.microphoneMuted ? MicOff : Mic" :size="16" /></button>
         <input
           type="range"
           min="0"
@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
           :title="participant.backgroundAudioMuted ? '恢复背景音' : '关闭背景音'"
           :aria-label="participant.backgroundAudioMuted ? '恢复背景音' : '关闭背景音'"
           @click="voice.toggleParticipantBackgroundAudioMute(participant.userId)"
-        ><component :is="participant.backgroundAudioMuted ? VolumeX : Music2" :size="18" /></button>
+        ><component :is="participant.backgroundAudioMuted ? VolumeX : Music2" :size="16" /></button>
         <input
           type="range"
           min="0"
@@ -151,13 +151,13 @@ onBeforeUnmount(() => {
           type="button"
           :disabled="managementPending"
           @click="emit('serverMute', participant, !member.voiceMuted)"
-        ><component :is="member.voiceMuted ? Mic : MicOff" :size="18" />{{ member.voiceMuted ? '解除服务器语音禁言' : '服务器语音禁言' }}</button>
+        ><component :is="member.voiceMuted ? Mic : MicOff" :size="16" />{{ member.voiceMuted ? '解除服务器语音禁言' : '服务器语音禁言' }}</button>
         <button
           type="button"
           class="danger"
           :disabled="managementPending"
           @click="emit('disconnect', participant)"
-        ><LogOut :size="18" />断开语音</button>
+        ><LogOut :size="16" />断开语音</button>
       </div>
     </template>
   </section>

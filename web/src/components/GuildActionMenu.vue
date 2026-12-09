@@ -102,9 +102,9 @@ onBeforeUnmount(() => {
     :aria-label="`${guild.name}的服务器操作`"
     @keydown="handleKeyDown"
   >
-    <button v-if="canManage" type="button" role="menuitem" @click="emit('manage', guild)"><Gauge :size="18" />管理控制台</button>
-    <button v-if="isPlatformAdmin" type="button" role="menuitem" @click="emit('platform', guild)"><ServerCog :size="18" />平台服务器管理</button>
+    <button v-if="canManage" type="button" role="menuitem" @click="emit('manage', guild)"><Gauge :size="16" />管理控制台</button>
+    <button v-if="isPlatformAdmin" type="button" role="menuitem" @click="emit('platform', guild)"><ServerCog :size="16" />平台服务器管理</button>
     <span v-if="canLeave && hasPrimaryAction" class="guild-action-divider" role="separator" />
-    <button v-if="canLeave" class="danger" type="button" role="menuitem" @click="emit('leave', guild)"><LogOut :size="18" />离开服务器</button>
+    <button v-if="canLeave" class="danger" type="button" role="menuitem" @click="emit('leave', guild)"><LogOut :size="16" />离开服务器</button>
   </nav>
 </template>
