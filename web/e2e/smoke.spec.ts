@@ -370,6 +370,60 @@ test('频道右键菜单支持复制、键盘操作和定向编辑', async ({ pa
   await expect(admin.locator('.channel-admin-detail > header h3')).toHaveText(voiceName)
 })
 
+// 菜单的“视觉重量”由行高、字号、图标和留白共同决定；截图对比挡不住 CI 里的回归，
+// 而且这套数值横跨多个菜单组件，所以像头像几何那样钉住可观察的几何与计算样式。
+// 尺度表见 docs/visual-scale.md：菜单项 13px、菜单图标 16px；188×32 是本轮定下的密度。
+test('右键菜单项使用统一的紧凑尺度', async ({ page, isMobile }) => {
+  test.skip(isMobile, '右键菜单仅在桌面布局验证')
+
+  const readMenu = (selector: string) => page.locator(selector).evaluate((element) => {
+    const item = element.querySelector<HTMLButtonElement>('button')
+    if (!item) throw new Error(selector + ' 缺少菜单项')
+    const icon = item.querySelector('svg')
+    return {
+      menuWidth: element.offsetWidth,
+      itemHeight: item.offsetHeight,
+      fontSize: getComputedStyle(item).fontSize,
+      itemPadding: getComputedStyle(item).padding,
+      itemGap: getComputedStyle(item).gap,
+      iconWidth: icon ? getComputedStyle(icon).width : null,
+    }
+  })
+
+  const expectCompact = async (selector: string) => {
+    expect(await readMenu(selector)).toEqual({
+      menuWidth: 188,
+      itemHeight: 32,
+      fontSize: '13px',
+      itemPadding: '0px 8px',
+      itemGap: '8px',
+      iconWidth: '16px',
+    })
+  }
+
+  const channelRow = page.locator('.channel-scroll > .channel-row').first()
+  await channelRow.click({ button: 'right' })
+  await expect(page.getByRole('menu', { name: /的频道操作/ })).toBeVisible()
+  await expectCompact('.channel-action-menu')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.channel-action-menu')).toHaveCount(0)
+
+  await page.getByTitle('服务器操作').click()
+  await expect(page.getByRole('menu', { name: /的服务器操作$/ })).toBeVisible()
+  await expectCompact('.guild-action-menu')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.guild-action-menu')).toHaveCount(0)
+
+  const messageRow = page.locator('.message-row').last()
+  await messageRow.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(300)
+  await messageRow.click({ button: 'right' })
+  await expect(page.getByRole('menu', { name: '消息操作' })).toBeVisible()
+  await expectCompact('.message-action-menu')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.message-action-menu')).toHaveCount(0)
+})
+
 test('平台管理员作为服务器普通成员时没有频道编辑入口', async ({ page, isMobile }) => {
   test.skip(isMobile, '频道右键菜单仅在桌面布局验证')
   await page.routeWebSocket(/\/api\/ws\?/, () => {})
