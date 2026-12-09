@@ -99,9 +99,9 @@ onBeforeUnmount(() => {
     :aria-label="`${channel.name}的频道操作`"
     @keydown="handleKeyDown"
   >
-    <button type="button" role="menuitem" @click="emit('copy', channel)"><Clipboard :size="18" />复制频道名称</button>
-    <button v-if="channel.type === 'text'" type="button" role="menuitem" :disabled="!canMarkRead" @click="emit('markRead', channel)"><CheckCheck :size="18" />标记为已读</button>
+    <button type="button" role="menuitem" @click="emit('copy', channel)"><Clipboard :size="16" />复制频道名称</button>
+    <button v-if="channel.type === 'text'" type="button" role="menuitem" :disabled="!canMarkRead" @click="emit('markRead', channel)"><CheckCheck :size="16" />标记为已读</button>
     <span v-if="canManage" class="channel-action-divider" role="separator" />
-    <button v-if="canManage" type="button" role="menuitem" @click="emit('edit', channel)"><Settings :size="18" />编辑频道</button>
+    <button v-if="canManage" type="button" role="menuitem" @click="emit('edit', channel)"><Settings :size="16" />编辑频道</button>
   </nav>
 </template>

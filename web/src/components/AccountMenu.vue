@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
     @keydown="handleKeyDown"
   >
     <header class="account-menu-summary">
-      <UserAvatar :name="app.user!.displayName" :size="40" :status="voice.ownPresenceStatus" :user="app.user ?? undefined" />
+      <UserAvatar :name="app.user!.displayName" :size="32" :status="voice.ownPresenceStatus" :user="app.user ?? undefined" />
       <span><strong>{{ app.user!.displayName }}</strong><small>@{{ app.user!.username }} · {{ statusLabel() }}</small></span>
     </header>
     <span class="account-menu-divider" role="separator" />
@@ -134,8 +134,8 @@ onBeforeUnmount(() => {
       <p class="account-menu-status-note">在线状态根据本机语音活动自动判断，仅用于状态显示</p>
     </section>
     <span class="account-menu-divider" role="separator" />
-    <button type="button" role="menuitem" @click="emit('settings')"><Settings :size="18" />用户设置</button>
+    <button type="button" role="menuitem" @click="emit('settings')"><Settings :size="16" />用户设置</button>
     <span class="account-menu-divider" role="separator" />
-    <button class="danger" type="button" role="menuitem" @click="emit('logout')"><LogOut :size="18" />退出登录</button>
+    <button class="danger" type="button" role="menuitem" @click="emit('logout')"><LogOut :size="16" />退出登录</button>
   </nav>
 </template>
