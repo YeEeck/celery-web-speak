@@ -1,6 +1,9 @@
 .avatar-wrap { position: relative; flex: 0 0 auto; display: inline-block; }
 .avatar { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; color: white; font-weight: 750; }
-.presence-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border: 3px solid var(--sidebar); border-radius: 50%; }
+/* 状态点钉在头像圆的 45° 边上，而不是方形包裹层的右下角。圆周点到外接方框
+   右边/下边的距离 = 半径 × (1 − 1/√2) ≈ 14.645% 边长；translate 再把 11px
+   状态点的中心推回这个圆周点，头像放大后也不会悬在方框角上。 */
+.presence-dot { position: absolute; right: 14.645%; bottom: 14.645%; width: 11px; height: 11px; border: 3px solid var(--sidebar); border-radius: 50%; transform: translate(50%, 50%); }
 .presence-dot.online-dot { background: var(--success); }
 .presence-dot.away-dot { background: var(--yellow); }
 .presence-dot.offline-dot { background: var(--faint); }

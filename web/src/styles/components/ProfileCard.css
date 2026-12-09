@@ -1,6 +1,7 @@
 .profile-card { position: fixed; z-index: 75; width: min(340px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 10px; border: 1px solid var(--border-strong); border-radius: 10px; overflow-y: auto; visibility: hidden; background: var(--elevated); box-shadow: 0 12px 32px rgba(0,0,0,.46); }
 .profile-card.positioned { visibility: visible; }
 .profile-card-header { display: flex; align-items: center; gap: 12px; padding: 4px 4px 10px; }
+.profile-card .presence-dot { border-color: var(--elevated); }
 .profile-card-id { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .profile-card-id strong { overflow: hidden; color: var(--text); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
 .profile-card-id small { color: var(--muted); font-size: 11px; }
