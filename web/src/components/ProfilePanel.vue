@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, type ComponentPublicInstance } from 'v
 import { BellRing, Gamepad2, Headphones, Mic, Palette, Phone, Play, RefreshCw, Save, Trash2, Upload, UserRound, X } from '@lucide/vue'
 import { useAppStore } from '../stores/app'
 import { useApplicationSoundStore, type OperationSoundControl, type OperationSoundEvent } from '../stores/application-sounds'
-import { useThemeStore } from '../stores/theme'
+import { useThemeStore, type ThemeMode } from '../stores/theme'
 import { useToastStore } from '../stores/toast'
 import { useVoiceStore } from '../stores/voice'
 import { VOICE_OVERLAY_CONFIG_LIMITS } from '../stores/voice-overlay'
@@ -193,10 +193,10 @@ async function removeCustomSound(sound: OperationSoundControl) {
   await sound.removeCustom()
 }
 
-const themeModes: { value: 'system' | 'light' | 'dark'; label: string }[] = [
-  { value: 'system', label: '跟随系统' },
+const themeModes: { value: ThemeMode; label: string }[] = [
   { value: 'light', label: '亮色' },
-  { value: 'dark', label: '暗色' },
+  { value: 'gray', label: '灰色' },
+  { value: 'dark', label: '黑色' },
 ]
 
 const accentSwatches: { value: 'indigo' | 'green' | 'rose' | 'amber'; label: string; color: string }[] = [
@@ -410,6 +410,7 @@ const accentSwatches: { value: 'indigo' | 'green' | 'rose' | 'amber'; label: str
           <div class="theme-mode-group">
             <button v-for="mode in themeModes" :key="mode.value" :class="{ active: theme.mode === mode.value }" @click="theme.setMode(mode.value)">{{ mode.label }}</button>
           </div>
+          <p class="profile-hint">灰色保留重构前的色值，部分文字对比度低于当前版本。</p>
           <h3><Palette :size="18" />强调色</h3>
           <div class="accent-swatches">
             <button v-for="swatch in accentSwatches" :key="swatch.value" :class="['accent-swatch', { active: theme.accent === swatch.value }]" :title="swatch.label" :aria-label="swatch.label" @click="theme.setAccent(swatch.value)">
