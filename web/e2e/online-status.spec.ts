@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { createGuildMember, deletePlatformUser, firstJoinedGuildID } from './api-helpers'
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8080'
@@ -94,6 +94,39 @@ test('自动模式 10 分钟无说话进入离开并同步给其他客户端', a
     await deletePlatformUser(request, accountID, account.username)
   }
 })
+
+// 状态点锚定在头像圆的 45° 边缘，而不是 .avatar-wrap 方形外框的右下角。
+// 直接断言几何关系：点的中心应与「圆心 + 半径/√2」重合，42px 与 56px 都不漂到方框角上。
+test('状态点中心贴在头像圆周上（账户头像与资料卡头像）', async ({ page, isMobile }) => {
+  test.skip(isMobile, '资料卡几何在桌面项目验证；移动端仅做截图核对')
+  await login(page, adminUsername, adminPassword)
+
+  await expectDotOnAvatarCircle(page.getByTitle('用户账户'), '账户头像')
+
+  const memberRow = onlineMember(page, adminUsername)
+  await expect(memberRow).toBeVisible()
+  await memberRow.click()
+  const card = page.locator('.profile-card')
+  await expect(card).toBeVisible()
+  await expectDotOnAvatarCircle(card, '资料卡头像')
+
+  const dotBorder = await card.locator('.presence-dot').evaluate((element) => getComputedStyle(element).borderTopColor)
+  const cardBackground = await card.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(dotBorder, '资料卡内状态点描边应与卡片底色一致').toBe(cardBackground)
+})
+
+async function expectDotOnAvatarCircle(root: Locator, label: string) {
+  const avatar = root.locator('.avatar-wrap').first()
+  const dot = root.locator('.presence-dot').first()
+  await expect(dot).toBeVisible()
+  const avatarBox = await avatar.boundingBox()
+  const dotBox = await dot.boundingBox()
+  if (!avatarBox || !dotBox) throw new Error(`${label}：找不到头像或状态点的布局盒`)
+  const expectedX = avatarBox.x + avatarBox.width * (0.5 + Math.SQRT1_2 / 2)
+  const expectedY = avatarBox.y + avatarBox.height * (0.5 + Math.SQRT1_2 / 2)
+  expect(Math.abs(dotBox.x + dotBox.width / 2 - expectedX), `${label}：状态点中心应在头像圆 45° 边缘（x）`).toBeLessThanOrEqual(1)
+  expect(Math.abs(dotBox.y + dotBox.height / 2 - expectedY), `${label}：状态点中心应在头像圆 45° 边缘（y）`).toBeLessThanOrEqual(1)
+}
 
 async function login(page: Page, username: string, password: string) {
   await page.goto(baseURL)
