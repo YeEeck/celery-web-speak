@@ -151,6 +151,59 @@ docker compose up -d app
 
 数据库已有用户时，启动变量不会覆盖管理员密码。后续账号应通过管理控制台预先创建，或使用带次数和有效期的邀请码。
 
+## 国内网络环境拉取镜像
+
+在中国大陆网络环境中，从 `ghcr.io` 拉取镜像可能较慢或超时。Docker 的 `registry-mirrors` 只对 Docker Hub 生效，不能加速 `ghcr.io`。以下三种方式任选其一；除特别说明外，示例使用当前稳定版本 `v0.5.7`，镜像版本应与仓库标签保持一致。
+
+### 方式一：使用国内镜像源（推荐）
+
+若仓库维护者已把镜像同步到阿里云 ACR 个人版、腾讯云 CNB 等国内公开镜像仓库，直接修改 `.env` 中的 `APP_IMAGE` 为该地址即可，不需要配置 Docker Hub 加速：
+
+```env
+# 阿里云 ACR 个人版示例，将实例地址与命名空间替换为维护者实际提供的值
+APP_IMAGE=crpi-xxxxxxxx.<region>.personal.cr.aliyuncs.com/<namespace>/celery-web-speak:v0.5.7
+```
+
+```env
+# 腾讯云 CNB 示例，将命名空间替换为维护者实际提供的值
+APP_IMAGE=docker.cnb.cool/<namespace>/celery-web-speak:v0.5.7
+```
+
+将占位符替换为维护者在发布说明中提供的真实地址；若尚未提供对应镜像源，该地址不可用。修改后按[启动服务](#5-启动服务)执行 `docker compose pull` 与 `docker compose up -d`；若仓库要求登录，先执行 `docker login <registry-host>`。
+
+> **注意**：`compose.yml` 还使用 Docker Hub 上的 `livekit/livekit-server:v1.13.4` 和 `caddy:2.11`，方式一仅替换应用镜像。国内服务器若无法直连 Docker Hub，仍需配置方式二的 Docker Hub 镜像加速，或提前解决这两个基础镜像的拉取。
+
+### 方式二：使用 Docker Hub 镜像并配置 registry-mirrors
+
+若维护者已把镜像同步到 Docker Hub，可将 `.env` 改为 Docker Hub 地址，让应用镜像与 `livekit/livekit-server`、`caddy` 共用同一套 Docker Hub 加速链路：
+
+```env
+APP_IMAGE=docker.io/<dockerhub-user>/celery-web-speak:v0.5.7
+```
+
+将 `<dockerhub-user>` 替换为维护者实际使用的 Docker Hub 命名空间。然后在宿主机配置 Docker Hub 镜像加速（地址替换为实际可用的镜像加速器）：
+
+```bash
+sudo tee /etc/docker/daemon.json >/dev/null <<'EOF'
+{
+  "registry-mirrors": ["https://<mirror-host>"]
+}
+EOF
+sudo systemctl restart docker
+```
+
+修改 `daemon.json` 前请先合并已有配置，不要覆盖其他 daemon 选项。重启 Docker 会短暂停止该主机上的容器，请安排在维护窗口内执行。
+
+### 方式三：GHCR 代理前缀（仅作应急）
+
+再次说明：`registry-mirrors` 仅作用于 Docker Hub，对 `ghcr.io` 无效。若只能使用 GHCR 镜像且网络无法直连，可临时将 `.env` 中 `APP_IMAGE` 的 `ghcr.io` 替换为可用的 GHCR 代理前缀：
+
+```env
+APP_IMAGE=ghcr.nju.edu.cn/yeeeck/celery-web-speak:v0.5.7
+```
+
+也可按当时可用情况使用 `ghcr.1ms.run`、`ghcr.m.daocloud.io` 等公益代理。公开代理可能限流、限制仓库白名单、变更域名或停止服务，镜像完整性也不由项目维护者控制，不建议长期用于生产；应急结束后应切回方式一或方式二。
+
 ## 配置参考
 
 ### 公网地址与派生配置
@@ -355,6 +408,7 @@ docker compose start app
 | 浏览器无法访问麦克风 | 使用有效 HTTPS，检查浏览器站点权限；普通公网 HTTP 不属于安全上下文 |
 | LiveKit 提示 UDP receive buffer 过小 | 安装 `deploy/99-celery-web-speak.conf` 并执行 `sudo sysctl --system` |
 | `docker compose pull` 无权限 | 登录对应镜像仓库，或确认 GHCR 包可公开拉取 |
+| 从 `ghcr.io` 拉取镜像缓慢或超时 | 参考[国内网络环境拉取镜像](#国内网络环境拉取镜像)切换国内镜像源、Docker Hub 加速或应急 GHCR 代理 |
 
 诊断媒体连接时，先查看服务器日志：
 

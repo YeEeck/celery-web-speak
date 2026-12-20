@@ -13,8 +13,13 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+      tags: ${{ steps.meta.outputs.tags }}
     steps:
       - uses: actions/checkout@v5
+      - id: image
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/celery-web-speak" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -27,7 +32,7 @@ jobs:
           images: ghcr.io/${{ github.repository_owner }}/celery-web-speak
           tags: |
             type=ref,event=tag
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.ref_type != 'tag' || !contains(github.ref_name, '-') }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -37,3 +42,139 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  mirror-images:
+    runs-on: ubuntu-latest
+    needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SOURCE_IMAGE: ${{ needs.image.outputs.image }}
+      SOURCE_TAGS: ${{ needs.image.outputs.tags }}
+    steps:
+      - id: setup_crane
+        name: 安装 crane
+        uses: imjasonh/setup-crane@v0.7
+
+      - id: ghcr_login
+        name: 登录 GHCR（只读）
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+
+      - id: dockerhub
+        name: 同步到 Docker Hub
+        if: ${{ !cancelled() && steps.setup_crane.outcome == 'success' && steps.ghcr_login.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
+            echo "未配置 DOCKERHUB_USERNAME / DOCKERHUB_TOKEN，跳过 Docker Hub 同步。"
+            exit 0
+          fi
+
+          DOCKERHUB_IMAGE="${DOCKERHUB_IMAGE:-docker.io/${DOCKERHUB_USERNAME}/celery-web-speak}"
+
+          mapfile -t tags < <(printf '%s\n' "$SOURCE_TAGS" | sed -n 's/.*:\([^:]*\)$/\1/p' | sort -u)
+          if [ "${#tags[@]}" -eq 0 ]; then
+            echo "未获取到待同步的镜像 tag，跳过 Docker Hub 同步。"
+            exit 0
+          fi
+
+          printf '%s' "$DOCKERHUB_TOKEN" | crane auth login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+
+          copy_with_retry() {
+            local src="$1"
+            local dst="$2"
+            local attempt
+            for attempt in 1 2 3; do
+              if crane copy "$src" "$dst"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "第 ${attempt} 次复制失败，10 秒后重试：$src -> $dst" >&2
+                sleep 10
+              fi
+            done
+            return 1
+          }
+
+          failed=0
+          for tag in "${tags[@]}"; do
+            src="${SOURCE_IMAGE}:${tag}"
+            dst="${DOCKERHUB_IMAGE}:${tag}"
+            echo "同步 Docker Hub：$src -> $dst"
+            if ! copy_with_retry "$src" "$dst"; then
+              echo "Docker Hub 同步失败：$tag" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - id: cn_registry
+        name: 同步到国内镜像源
+        if: ${{ !cancelled() && steps.setup_crane.outcome == 'success' && steps.ghcr_login.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          CN_REGISTRY_IMAGE: ${{ secrets.CN_REGISTRY_IMAGE || vars.CN_REGISTRY_IMAGE }}
+          CN_REGISTRY_USERNAME: ${{ secrets.CN_REGISTRY_USERNAME }}
+          CN_REGISTRY_PASSWORD: ${{ secrets.CN_REGISTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${CN_REGISTRY_IMAGE:-}" ] || [ -z "${CN_REGISTRY_USERNAME:-}" ] || [ -z "${CN_REGISTRY_PASSWORD:-}" ]; then
+            echo "未完整配置 CN_REGISTRY_IMAGE / CN_REGISTRY_USERNAME / CN_REGISTRY_PASSWORD，跳过国内镜像源同步。"
+            exit 0
+          fi
+
+          if [[ "$CN_REGISTRY_IMAGE" != */* ]]; then
+            echo "CN_REGISTRY_IMAGE 格式无效，应为 <registry-host>/<namespace>/<repository>。" >&2
+            exit 1
+          fi
+
+          CN_REGISTRY_HOST="${CN_REGISTRY_IMAGE%%/*}"
+
+          mapfile -t tags < <(printf '%s\n' "$SOURCE_TAGS" | sed -n 's/.*:\([^:]*\)$/\1/p' | sort -u)
+          if [ "${#tags[@]}" -eq 0 ]; then
+            echo "未获取到待同步的镜像 tag，跳过国内镜像源同步。"
+            exit 0
+          fi
+
+          printf '%s' "$CN_REGISTRY_PASSWORD" | crane auth login "$CN_REGISTRY_HOST" -u "$CN_REGISTRY_USERNAME" --password-stdin
+
+          copy_with_retry() {
+            local src="$1"
+            local dst="$2"
+            local attempt
+            for attempt in 1 2 3; do
+              if crane copy "$src" "$dst"; then
+                return 0
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "第 ${attempt} 次复制失败，10 秒后重试：$src -> $dst" >&2
+                sleep 10
+              fi
+            done
+            return 1
+          }
+
+          failed=0
+          for tag in "${tags[@]}"; do
+            src="${SOURCE_IMAGE}:${tag}"
+            dst="${CN_REGISTRY_IMAGE}:${tag}"
+            echo "同步国内镜像源：$src -> $dst"
+            if ! copy_with_retry "$src" "$dst"; then
+              echo "国内镜像源同步失败：$tag" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"
