@@ -76,6 +76,8 @@ rg -n 'v0\.4\.4|v<上一个稳定版本>' README.md docs/deployment.md
 | `date` | string | 发布日期，格式 `YYYY-MM-DD` |
 | `changes` | string[] | 变更列表，每条带 `feat:` / `fix:` / `chore:` 等前缀 |
 
+正式 Tag 发布时，对应条目的 `date` 与 `changes` 会用于生成 GitHub Release 说明；缺少对应 `version` 条目会导致 `release` Job 失败。
+
 ### 5. 构建与测试
 
 > `internal/webui/dist` 是构建产物（由 `npm run build` 生成、经 `go:embed` 嵌入 Go 服务），不入库；`go test` 前需先完成前端构建。
@@ -103,7 +105,7 @@ git tag v0.4.4
 git push --atomic origin dev v0.4.4
 ```
 
-原子推送确保 `dev` 和 tag 同时成功或同时失败。推送 tag 后，GitHub Actions 会自动构建并推送 Docker 镜像到 GHCR。
+原子推送确保 `dev` 和 tag 同时成功或同时失败。推送 tag 后，GitHub Actions 会自动构建并推送 Docker 镜像到 GHCR，并为正式稳定 Tag 创建或更新 GitHub Release、附带 `linux/amd64` 离线镜像包；预发布/测试 Tag 不会创建 Release，详见[GitHub Release 与离线镜像包](#github-release-与离线镜像包)。
 
 推送 tag 后，工作流还会尝试把镜像同步到已配置的 Docker Hub 与国内镜像源；未配置凭据的目标会自动跳过，详见[多镜像源自动同步配置说明](#多镜像源自动同步配置说明)。
 
@@ -166,6 +168,27 @@ crane copy ghcr.io/yeeeck/celery-web-speak:vX.Y.Z <registry-host>/<namespace>/ce
 ```
 
 GHCR 镜像公开时无需为源仓库登录；如使用私有包，先执行 `crane auth login ghcr.io -u <github-user> --password-stdin`。自动同步只覆盖当次发布的 Tag，不会回补历史版本；若调整了 `DOCKERHUB_IMAGE` 或 `CN_REGISTRY_IMAGE`，历史 Tag 也需按上述方式手动补齐。也可先执行 `docker login`，`crane` 会复用 Docker 的凭据配置。
+
+## GitHub Release 与离线镜像包
+
+正式稳定 Tag（`v*` 且不含 `-`）推送后，`.github/workflows/image.yml` 的 `release` Job 会在 `image` Job 成功后自动运行；该 Job 使用 `contents: write` 与 `packages: read` 权限，完成以下工作：
+
+1. 读取 `internal/httpapi/CHANGELOG.json` 中与 Tag 对应（去掉 `v` 前缀）的条目，生成 `## 更新内容（YYYY-MM-DD）` 格式的 Release 说明；缺少对应条目时 Job 会失败。
+2. 使用 `crane pull --platform linux/amd64` 从 GHCR 导出 `ghcr.io/yeeeck/celery-web-speak:<tag>`，生成 `celery-web-speak-<tag>-linux-amd64.tar.gz`。
+3. 若该 Tag 尚无 Release 则创建，已有则更新标题与说明；最后以 `--clobber` 上传或替换同名离线包。重复运行该 Tag 的工作流不会产生重复 Release。
+
+预发布/测试 Tag（含 `-`）和 `workflow_dispatch` 不创建或更新 Release。离线包只包含应用镜像（当前 `linux/amd64`），导入后本地镜像标签仍为 `ghcr.io/yeeeck/celery-web-speak:<tag>`，国内部署可直接按[方式四：离线镜像包导入](deployment.md#方式四离线镜像包导入)操作；LiveKit 与 Caddy 镜像不在包内。
+
+若需要为已有 Tag 手动补发或修复 Release，可在本地安装 `crane` 与 `gh` 后执行（将示例版本替换为实际 Tag）：
+
+```bash
+crane pull --platform linux/amd64 ghcr.io/yeeeck/celery-web-speak:vX.Y.Z celery-web-speak-vX.Y.Z-linux-amd64.tar
+gzip -f celery-web-speak-vX.Y.Z-linux-amd64.tar
+gh release create vX.Y.Z --title vX.Y.Z --notes-file <说明文件> --verify-tag
+gh release upload vX.Y.Z celery-web-speak-vX.Y.Z-linux-amd64.tar.gz --clobber
+```
+
+若 Release 已存在，改用 `gh release edit vX.Y.Z --title vX.Y.Z --notes-file <说明文件>`，再执行 `gh release upload`。也可在 Actions 中重新运行对应 Tag 的运行以重建 Release 与离线包。
 
 ## 版本更新日志弹窗行为
 

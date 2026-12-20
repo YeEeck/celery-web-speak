@@ -153,7 +153,7 @@ docker compose up -d app
 
 ## 国内网络环境拉取镜像
 
-在中国大陆网络环境中，从 `ghcr.io` 拉取镜像可能较慢或超时。Docker 的 `registry-mirrors` 只对 Docker Hub 生效，不能加速 `ghcr.io`。以下三种方式任选其一；除特别说明外，示例使用当前稳定版本 `v0.5.8`，镜像版本应与仓库标签保持一致。
+在中国大陆网络环境中，从 `ghcr.io` 拉取镜像可能较慢或超时。Docker 的 `registry-mirrors` 只对 Docker Hub 生效，不能加速 `ghcr.io`。以下四种方式任选其一；除特别说明外，示例使用当前稳定版本 `v0.5.8`，镜像版本应与仓库标签保持一致。
 
 ### 方式一：使用国内镜像源（推荐）
 
@@ -203,6 +203,27 @@ APP_IMAGE=ghcr.nju.edu.cn/yeeeck/celery-web-speak:v0.5.8
 ```
 
 也可按当时可用情况使用 `ghcr.1ms.run`、`ghcr.m.daocloud.io` 等公益代理。公开代理可能限流、限制仓库白名单、变更域名或停止服务，镜像完整性也不由项目维护者控制，不建议长期用于生产；应急结束后应切回方式一或方式二。
+
+### 方式四：离线镜像包导入
+
+正式稳定 Tag 对应的 GitHub Release 附带 `celery-web-speak-<tag>-linux-amd64.tar.gz`。适合镜像仓库不可达或需要离线交付的主机。从对应 Release 下载后导入：
+
+```bash
+docker load -i celery-web-speak-v0.5.8-linux-amd64.tar.gz
+docker images ghcr.io/yeeeck/celery-web-speak
+```
+
+导入后本地镜像标签仍为 `ghcr.io/yeeeck/celery-web-speak:v0.5.8`。将 `.env` 的 `APP_IMAGE` 设置为同一地址，然后**跳过 `docker compose pull`**，直接启动：
+
+```env
+APP_IMAGE=ghcr.io/yeeeck/celery-web-speak:v0.5.8
+```
+
+```bash
+docker compose up -d
+```
+
+离线包只包含应用镜像，不包含 `livekit/livekit-server:v1.13.4` 和 `caddy:2.11`；这两者仍需提前拉取、导入或另行准备。GitHub Release 下载在国内可能较慢，可配合可用的 GitHub 文件加速；发布包不包含任何凭据。
 
 ## 配置参考
 
