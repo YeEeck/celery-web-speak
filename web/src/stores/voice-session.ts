@@ -55,6 +55,11 @@ interface EndedVoiceSession {
   endedAt: number
 }
 
+interface OwnedAudioResources {
+  controller: VoiceAudioContextController | null
+  capture: AudioContext | null
+}
+
 const MODERATOR_DISCONNECT_MATCH_WINDOW_MS = 5_000
 
 // 背景音活动指示的熄灭保持时长（ADR-0029）：音符检测到真实声音立即亮起，
@@ -133,6 +138,7 @@ export interface VoiceSessionContext {
   applyAudioSink(element: HTMLAudioElement, deviceId: string): void
   subscribePageHide(callback: () => void): void
   sendBeacon(url: string): void
+  isAndroidShell(): boolean
 }
 
 export function useVoiceSession(ctx: VoiceSessionContext) {
@@ -235,6 +241,7 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
   // 页面关闭时主动通知后端离开语音频道，避免依赖 LiveKit 的断开检测延迟（关闭标签页/窗口时
   // LiveKit 可能需要数十秒才能通过心跳超时发现连接已断开，导致成员列表出现幽灵状态）。
   ctx.subscribePageHide(() => {
+    if (ctx.isAndroidShell()) return
     const guildId = connectedGuildId.value
     if (!joined.value || guildId === null) return
     ctx.sendBeacon(`/api/guilds/${guildId}/voice/leave`)
@@ -262,32 +269,72 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
     saveBoolean(MUTED_SPEAKING_REMINDER_KEY, value)
   }
 
-  async function destroyVoiceAudioContext() {
-    const controller = voiceAudioContextController
-    const capture = captureAudioContext
+  async function settle(action: () => unknown) {
+    try {
+      await action()
+    } catch {
+      // 清理步骤尽力而为，后续步骤仍需继续执行。
+    }
+  }
+
+  function detachVoiceAudioContext(): OwnedAudioResources {
+    const owned = { controller: voiceAudioContextController, capture: captureAudioContext }
     voiceAudioContextController = null
     captureAudioContext = null
     microphoneOrchestrator.setCaptureAudioContext(null)
-    if (controller) await controller.destroy()
-    if (capture && capture.state !== 'closed') await capture.close().catch(() => undefined)
+    return owned
   }
 
+  async function destroyOwnedAudio(resources: OwnedAudioResources) {
+    if (resources.controller) await resources.controller.destroy().catch(() => undefined)
+    if (resources.capture && resources.capture.state !== 'closed') {
+      await resources.capture.close().catch(() => undefined)
+    }
+  }
+
+  async function destroyVoiceAudioContext() {
+    await destroyOwnedAudio(detachVoiceAudioContext())
+  }
+
+  async function releaseJoinAttempt(
+    target: Room,
+    controller: VoiceAudioContextController | null,
+    capture: AudioContext | null,
+  ) {
+    if (room === target) room = null
+    const ownsController = controller !== null && voiceAudioContextController === controller
+    const ownsCapture = capture !== null && captureAudioContext === capture
+    if (ownsController) voiceAudioContextController = null
+    if (ownsCapture) captureAudioContext = null
+    await settle(() => target.disconnect())
+    await destroyOwnedAudio({ controller, capture })
+    if (ownsCapture) microphoneOrchestrator.setCaptureAudioContext(null)
+  }
+
+  let leaveInFlight: Promise<void> | null = null
+
   async function join(channelId: number) {
+    if (leaveInFlight) await leaveInFlight
     if (room && connectedChannelId.value === channelId) return
     if (status.value === 'connecting') return
     if (room) await leave({ intent: 'active' })
-    await destroyVoiceAudioContext()
     voiceSession += 1
+    const session = voiceSession
     microphoneOrchestrator.invalidate()
     clearMutedSpeakingReminder()
-    const session = voiceSession
     recentEndedSession = null
+    participantSoundsReady = false
     status.value = 'connecting'
     errorMessage.value = ''
     transmissionModeError.value = ''
     ctx.connectionReset()
     syncApplicationSoundPlayback()
+    let nextRoom: Room | null = null
+    let nextController: VoiceAudioContextController | null = null
+    let nextCapture: AudioContext | null = null
     try {
+      await destroyVoiceAudioContext()
+      if (session !== voiceSession) return
       const channel = ctx.findChannel(channelId)
       if (!channel) throw new Error('语音频道不存在')
       const guild = ctx.activeGuildInfo()
@@ -304,17 +351,19 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
       const tokenDeafened = ctx.deafenedPreference()
       const credentials = await ctx.fetchVoiceToken(guildId, channelId, tokenDeafened)
       if (session !== voiceSession) return
-      const { playback: audioContext, capture } = ctx.createVoiceAudioContexts()
+      const { playback: playbackContext, capture } = ctx.createVoiceAudioContexts()
+      nextCapture = capture
       captureAudioContext = capture
       if (captureAudioContext?.state === 'suspended') void captureAudioContext.resume()
       microphoneOrchestrator.setCaptureAudioContext(captureAudioContext)
-      const nextRoom = markRaw(ctx.createRoom({
+      const createdRoom = markRaw(ctx.createRoom({
         adaptiveStream: true,
         dynacast: true,
         // 安卓壳(Android shell)后台保活:页面在 WebView 里被隐藏/重载时不应触发
         // pagehide 断连,会话由壳的前台服务保活,断连交给 LiveKit 自身的重连逻辑。
-        disconnectOnPageLeave: false,
-        webAudioMix: audioContext ? { audioContext } : true,
+        // 其他平台需要让 LiveKit 在关页/刷新时主动发送 LeaveRequest。
+        disconnectOnPageLeave: !ctx.isAndroidShell(),
+        webAudioMix: playbackContext ? { audioContext: playbackContext } : true,
         audioCaptureDefaults: microphoneOrchestrator.buildCaptureOptions(),
         publishDefaults: {
           audioPreset: { maxBitrate: (channel.audioBitrateKbps ?? DEFAULT_AUDIO_BITRATE_KBPS) * 1000 },
@@ -326,38 +375,58 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
           ? { deviceId: ctx.resolvedPreferredOutputDeviceId() }
           : undefined,
       }))
-      room = nextRoom
-      microphoneOrchestrator.beginSession(nextRoom)
-      if (audioContext) {
-        voiceAudioContextController = new VoiceAudioContextController(audioContext, {
-          startAudio: () => nextRoom.startAudio(),
-          shouldResume: () => room === nextRoom && status.value === 'connected' && !ctx.deafened(),
+      nextRoom = createdRoom
+      room = createdRoom
+      microphoneOrchestrator.beginSession(createdRoom)
+      if (playbackContext) {
+        nextController = new VoiceAudioContextController(playbackContext, {
+          startAudio: () => createdRoom.startAudio(),
+          shouldResume: () => room === createdRoom && status.value === 'connected' && !ctx.deafened(),
           interactionTarget: ctx.audioInteractionTarget(),
           onError: (error) => console.warn('语音音频自动恢复失败', error),
         })
+        voiceAudioContextController = nextController
       }
-      bindRoom(nextRoom)
-      await nextRoom.connect(credentials.url, credentials.token, { autoSubscribe: true, maxRetries: 5 })
-      if (session !== voiceSession || room !== nextRoom) return
+      bindRoom(createdRoom)
+      await createdRoom.connect(credentials.url, credentials.token, { autoSubscribe: true, maxRetries: 5 })
+      if (session !== voiceSession || room !== createdRoom) {
+        await releaseJoinAttempt(createdRoom, nextController, nextCapture)
+        return
+      }
       await ctx.refreshDevices(false)
-      if (session !== voiceSession || room !== nextRoom) return
+      if (session !== voiceSession || room !== createdRoom) {
+        await releaseJoinAttempt(createdRoom, nextController, nextCapture)
+        return
+      }
       await ctx.applyConnectionPreferences()
-      if (session !== voiceSession || room !== nextRoom) return
+      if (session !== voiceSession || room !== createdRoom) {
+        await releaseJoinAttempt(createdRoom, nextController, nextCapture)
+        return
+      }
       status.value = 'connected'
       voiceAudioContextController?.resumeIfNeeded()
       await ctx.refreshDevices(false)
+      if (session !== voiceSession || room !== createdRoom) {
+        await releaseJoinAttempt(createdRoom, nextController, nextCapture)
+        return
+      }
       syncParticipants()
       participantSoundsReady = true
       ctx.signal('voice-self-joined')
       ctx.requestVoiceRoomsRefresh()
     } catch (error) {
+      if (nextRoom) await releaseJoinAttempt(nextRoom, nextController, nextCapture)
       if (session !== voiceSession) return
       participantSoundsReady = false
       microphoneOrchestrator.endSession()
-      room?.disconnect()
-      room = null
+      if (room) {
+        const abandonedRoom = room
+        room = null
+        await settle(() => abandonedRoom.disconnect())
+      }
       await destroyVoiceAudioContext()
       clearConnectedChannelSummary()
+      participantStates.value = []
       status.value = 'error'
       ctx.connectionReset()
       syncApplicationSoundPlayback()
@@ -366,35 +435,56 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
     }
   }
 
-  async function leave(options: LeaveOptions = {}) {
+  async function performLeave(options: LeaveOptions) {
     const targetRoom = room
     const guildId = connectedGuildId.value
+    const wasJoined = targetRoom !== null
     rememberEndedSession()
     clearMutedSpeakingReminder()
-    await ctx.stopApplicationAudio()
-    const wasJoined = targetRoom !== null && room === targetRoom
+    // 先让所有在途 join 失效并取得当前资源所有权，任何 await 都不能延迟这一步。
     voiceSession += 1
+    room = null
     microphoneOrchestrator.endSession()
     participantSoundsReady = false
-    if (wasJoined) {
-      targetRoom.disconnect()
-      room = null
+    const ownedAudio = detachVoiceAudioContext()
+    let localStateReset = false
+    const resetLocalState = () => {
+      if (localStateReset) return
+      localStateReset = true
+      clearConnectedChannelSummary()
+      ctx.removeAllAudioElements()
+      participantStates.value = []
+      status.value = 'idle'
+      ctx.connectionReset()
+      transmissionModeError.value = ''
+      microphoneActivity.destroy()
+      backgroundAudioActivity.destroy()
+      voiceBalance.destroy()
+      if (wasJoined && options.intent === 'active') ctx.signal('voice-self-left')
+      syncApplicationSoundPlayback()
     }
-    await destroyVoiceAudioContext()
-    clearConnectedChannelSummary()
-    ctx.removeAllAudioElements()
-    participantStates.value = []
-    status.value = 'idle'
-    ctx.connectionReset()
-    transmissionModeError.value = ''
-    microphoneActivity.destroy()
-    backgroundAudioActivity.destroy()
-    voiceBalance.destroy()
-    if (wasJoined && options.intent === 'active') ctx.signal('voice-self-left')
-    syncApplicationSoundPlayback()
-    if (wasJoined && guildId !== null && options.notifyGuild !== false) {
-      await ctx.postVoiceLeave(guildId)
-      ctx.requestVoiceRoomsRefresh()
+    try {
+      resetLocalState()
+      await settle(() => ctx.stopApplicationAudio())
+      if (targetRoom) await settle(() => targetRoom.disconnect())
+    } finally {
+      resetLocalState()
+      await destroyOwnedAudio(ownedAudio)
+      if (wasJoined && guildId !== null && options.notifyGuild !== false) {
+        await settle(() => ctx.postVoiceLeave(guildId))
+        ctx.requestVoiceRoomsRefresh()
+      }
+    }
+  }
+
+  async function leave(options: LeaveOptions = {}) {
+    if (leaveInFlight) return leaveInFlight
+    const operation = performLeave(options)
+    leaveInFlight = operation
+    try {
+      await operation
+    } finally {
+      if (leaveInFlight === operation) leaveInFlight = null
     }
   }
 
@@ -533,24 +623,9 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
         })
       })
       .on(RoomEvent.Disconnected, () => {
-        if (room === target) {
-          void ctx.stopApplicationAudio()
-          voiceSession += 1
-          microphoneOrchestrator.endSession()
-          participantSoundsReady = false
-          rememberEndedSession()
-          room = null
-          clearConnectedChannelSummary()
-          status.value = 'idle'
-          participantStates.value = []
-          ctx.connectionReset()
-          microphoneActivity.destroy()
-          backgroundAudioActivity.destroy()
-          voiceBalance.destroy()
-          void destroyVoiceAudioContext()
-          syncApplicationSoundPlayback()
-          ctx.requestVoiceRoomsRefresh()
-        }
+        if (room !== target) return
+        void leave({ notifyGuild: false })
+        ctx.requestVoiceRoomsRefresh()
       })
   }
 

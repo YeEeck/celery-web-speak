@@ -181,6 +181,7 @@ export const useVoiceStore = defineStore('voice', () => {
     applyAudioSink: (element, deviceId) => void setAudioSink(element, deviceId),
     subscribePageHide: (callback) => window.addEventListener('pagehide', callback),
     sendBeacon: (url) => navigator.sendBeacon(url),
+    isAndroidShell: () => window.celeryShell !== undefined,
   })
 
   const muteDeafen = useVoiceMuteDeafenModule({
