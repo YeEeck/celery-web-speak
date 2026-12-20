@@ -47,6 +47,7 @@ func (s *Server) reconcileVoiceRooms(parent context.Context, source string) bool
 			validChannels[channel.ID] = struct{}{}
 		}
 	}
+	affectedGuilds := s.voiceRoomGuildIDs(ctx)
 	changed, err := s.media.Refresh(ctx)
 	if err != nil {
 		s.logger.Warn("reconcile livekit rooms", "source", source, "error", err)
@@ -57,6 +58,7 @@ func (s *Server) reconcileVoiceRooms(parent context.Context, source string) bool
 		s.logger.Warn("delete orphan livekit rooms", "source", source, "error", pruneErr)
 	}
 	changed = changed || pruned
+	s.addVoiceRoomGuildIDs(ctx, affectedGuilds)
 	if !changed {
 		return true
 	}
@@ -66,12 +68,41 @@ func (s *Server) reconcileVoiceRooms(parent context.Context, source string) bool
 		participants += len(room.Participants)
 	}
 	s.logger.Info("reconciled livekit rooms", "source", source, "rooms", len(rooms), "participants", participants)
-	s.broadcastVoiceRooms(ctx)
+	guildIDs := make([]int64, 0, len(affectedGuilds))
+	for guildID := range affectedGuilds {
+		guildIDs = append(guildIDs, guildID)
+	}
+	s.broadcastVoiceRooms(ctx, guildIDs...)
 	return true
 }
 
-func (s *Server) broadcastVoiceRooms(ctx context.Context) {
+func (s *Server) voiceRoomGuildIDs(ctx context.Context) map[int64]struct{} {
+	guildIDs := make(map[int64]struct{})
+	s.addVoiceRoomGuildIDs(ctx, guildIDs)
+	return guildIDs
+}
+
+func (s *Server) addVoiceRoomGuildIDs(ctx context.Context, guildIDs map[int64]struct{}) {
+	for _, room := range s.media.VoiceRooms() {
+		guildID := room.GuildID
+		if guildID == 0 {
+			if channel, err := s.store.ChannelByID(ctx, room.ChannelID); err == nil {
+				guildID = channel.GuildID
+			}
+		}
+		if guildID > 0 {
+			guildIDs[guildID] = struct{}{}
+		}
+	}
+}
+
+func (s *Server) broadcastVoiceRooms(ctx context.Context, affectedGuildIDs ...int64) {
 	grouped := make(map[int64][]media.VoiceRoom)
+	for _, guildID := range affectedGuildIDs {
+		if guildID > 0 {
+			grouped[guildID] = make([]media.VoiceRoom, 0)
+		}
+	}
 	for _, room := range s.media.VoiceRooms() {
 		guildID := room.GuildID
 		if guildID == 0 {

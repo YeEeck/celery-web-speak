@@ -115,12 +115,12 @@ func TestReplaceSnapshotDetectsChangesAndRejectsStaleRefresh(t *testing.T) {
 	targets := map[int64]voiceTarget{12: {GuildID: 3, ChannelID: 7, RoomName: GuildRoomName(3, 7), ExpiresAt: time.Now().Add(time.Minute)}}
 
 	revision, _, _, _ := service.snapshotState()
-	changed, applied := service.replaceSnapshot(revision, rooms, targets, map[int64]callTarget{}, map[int64]*call{})
+	changed, applied := service.replaceSnapshot(revision, rooms, map[int64]int64{7: 3}, targets, map[int64]callTarget{}, map[int64]*call{})
 	if !changed || !applied {
 		t.Fatalf("initial replace = changed %t, applied %t", changed, applied)
 	}
 	revision, _, _, _ = service.snapshotState()
-	changed, applied = service.replaceSnapshot(revision, rooms, targets, map[int64]callTarget{}, map[int64]*call{})
+	changed, applied = service.replaceSnapshot(revision, rooms, map[int64]int64{7: 3}, targets, map[int64]callTarget{}, map[int64]*call{})
 	if changed || !applied {
 		t.Fatalf("identical replace = changed %t, applied %t", changed, applied)
 	}
@@ -133,7 +133,7 @@ func TestReplaceSnapshotDetectsChangesAndRejectsStaleRefresh(t *testing.T) {
 			Identity: Identity(12), Attributes: map[string]string{"user_id": "12"},
 		},
 	})
-	changed, applied = service.replaceSnapshot(staleRevision, rooms, targets, map[int64]callTarget{}, map[int64]*call{})
+	changed, applied = service.replaceSnapshot(staleRevision, rooms, map[int64]int64{7: 3}, targets, map[int64]callTarget{}, map[int64]*call{})
 	if changed || applied {
 		t.Fatalf("stale replace = changed %t, applied %t", changed, applied)
 	}
@@ -319,4 +319,197 @@ func (r *recordingRoomService) RemoveParticipant(_ context.Context, participant 
 
 func (r *recordingRoomService) UpdateParticipant(context.Context, *livekit.UpdateParticipantRequest) (*livekit.ParticipantInfo, error) {
 	return &livekit.ParticipantInfo{}, nil
+}
+
+type scriptedRoomService struct {
+	rooms        []*livekit.Room
+	participants map[string][]*livekit.ParticipantInfo
+	removals     []*livekit.RoomParticipantIdentity
+	removeErr    error
+}
+
+func (r *scriptedRoomService) ListRooms(context.Context, *livekit.ListRoomsRequest) (*livekit.ListRoomsResponse, error) {
+	return &livekit.ListRoomsResponse{Rooms: r.rooms}, nil
+}
+
+func (r *scriptedRoomService) DeleteRoom(context.Context, *livekit.DeleteRoomRequest) (*livekit.DeleteRoomResponse, error) {
+	return &livekit.DeleteRoomResponse{}, nil
+}
+
+func (r *scriptedRoomService) ListParticipants(_ context.Context, request *livekit.ListParticipantsRequest) (*livekit.ListParticipantsResponse, error) {
+	return &livekit.ListParticipantsResponse{Participants: r.participants[request.GetRoom()]}, nil
+}
+
+func (r *scriptedRoomService) RemoveParticipant(_ context.Context, participant *livekit.RoomParticipantIdentity) (*livekit.RemoveParticipantResponse, error) {
+	r.removals = append(r.removals, participant)
+	if r.removeErr != nil {
+		return nil, r.removeErr
+	}
+	return &livekit.RemoveParticipantResponse{}, nil
+}
+
+func (r *scriptedRoomService) UpdateParticipant(context.Context, *livekit.UpdateParticipantRequest) (*livekit.ParticipantInfo, error) {
+	return &livekit.ParticipantInfo{}, nil
+}
+
+func liveKitParticipant(userID int64, generation uint64) *livekit.ParticipantInfo {
+	return &livekit.ParticipantInfo{
+		Identity: Identity(userID),
+		Name:     "测试成员",
+		Attributes: map[string]string{
+			"user_id":                fmt.Sprint(userID),
+			VoiceGenerationAttribute: fmt.Sprint(generation),
+		},
+	}
+}
+
+func TestExpiredParticipantRemovalKeepsTombstoneAndRefreshRetries(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	clock := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return clock }
+	roomName := GuildRoomName(3, 7)
+	generation := uint64(clock.UnixNano())
+	service.channelGuilds = map[int64]int64{7: 3}
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: generation, ExpiresAt: clock.Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+	fake := &scriptedRoomService{removeErr: errors.New("livekit temporarily unavailable")}
+	service.room = fake
+
+	clock = clock.Add(20 * time.Minute)
+	if err := service.RemoveParticipant(context.Background(), 12); err == nil {
+		t.Fatal("first removal error was swallowed")
+	}
+	tombstone, ok := service.targets[12]
+	if !ok || tombstone.ChannelID != 0 {
+		t.Fatalf("revocation tombstone missing: %+v", tombstone)
+	}
+	if !tombstone.valid(clock) || tombstone.ExpiresAt.Before(clock.Add(revocationGraceTTL)) {
+		t.Fatalf("tombstone expired too early at %v: %+v", clock, tombstone)
+	}
+
+	fake.removeErr = nil
+	fake.rooms = []*livekit.Room{{Name: roomName}}
+	fake.participants = map[string][]*livekit.ParticipantInfo{
+		roomName: {liveKitParticipant(12, generation)},
+	}
+	if _, err := service.Refresh(context.Background()); err != nil {
+		t.Fatalf("refresh after failed removal: %v", err)
+	}
+	if rooms := service.VoiceRooms(); len(rooms) != 0 {
+		t.Fatalf("revoked participant returned after refresh: %+v", rooms)
+	}
+	if len(fake.removals) != 2 {
+		t.Fatalf("removal calls = %+v, want initial attempt and refresh retry", fake.removals)
+	}
+	last := fake.removals[len(fake.removals)-1]
+	if last.Room != roomName || last.Identity != Identity(12) {
+		t.Fatalf("refresh retry = %+v", last)
+	}
+}
+
+func TestRemoveParticipantFromChannelKeepsTombstoneAfterTokenExpiry(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	clock := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return clock }
+	fake := &scriptedRoomService{}
+	service.room = fake
+	generation := uint64(clock.UnixNano())
+	roomName := GuildRoomName(3, 7)
+	service.channelGuilds = map[int64]int64{7: 3}
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: generation, ExpiresAt: clock.Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+
+	clock = clock.Add(20 * time.Minute)
+	if err := service.RemoveParticipantFromChannel(context.Background(), 12, 3, 7); err != nil {
+		t.Fatalf("remove expired target: %v", err)
+	}
+	tombstone, ok := service.targets[12]
+	if !ok || tombstone.ChannelID != 0 || !tombstone.valid(clock) {
+		t.Fatalf("tombstone after channel removal = %+v, present %t", tombstone, ok)
+	}
+
+	fake.removals = nil
+	if service.ApplyWebhook(context.Background(), participantEvent(webhook.EventParticipantJoined, 7, 12, generation)) {
+		t.Fatal("old generation rejoined after expired-token removal")
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != roomName {
+		t.Fatalf("old generation kick = %+v", fake.removals)
+	}
+}
+
+func TestRemoveParticipantFromGuildUsesRoomGuildWhenTargetChannelIsZero(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	now := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	fake := &scriptedRoomService{}
+	service.room = fake
+	generation := uint64(now.UnixNano())
+	service.channelGuilds = map[int64]int64{7: 3, 8: 4}
+	service.targets[12] = voiceTarget{
+		GuildID: 3, RoomName: GuildRoomName(3, 7),
+		Generation: generation, ExpiresAt: now.Add(revocationGraceTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+	service.rooms[8] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+
+	if err := service.RemoveParticipantFromGuild(context.Background(), 12, 3); err != nil {
+		t.Fatalf("remove guild participant: %v", err)
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != GuildRoomName(3, 7) {
+		t.Fatalf("guild removal calls = %+v", fake.removals)
+	}
+	if _, exists := service.rooms[7][12]; exists {
+		t.Fatal("target guild participant remained in snapshot")
+	}
+	if _, exists := service.rooms[8][12]; !exists {
+		t.Fatal("other guild participant was removed from snapshot")
+	}
+}
+
+func TestRemoveParticipantFromGuildDoesNotTouchAnotherGuildTarget(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	now := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	fake := &scriptedRoomService{}
+	service.room = fake
+	generation := uint64(now.UnixNano())
+	service.channelGuilds = map[int64]int64{7: 3, 8: 4}
+	service.targets[12] = voiceTarget{
+		GuildID: 4, ChannelID: 8, RoomName: GuildRoomName(4, 8),
+		Generation: generation, ExpiresAt: now.Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+	service.rooms[8] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+
+	if err := service.RemoveParticipantFromGuild(context.Background(), 12, 3); err != nil {
+		t.Fatalf("remove stale guild room: %v", err)
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != GuildRoomName(3, 7) {
+		t.Fatalf("stale guild removal calls = %+v", fake.removals)
+	}
+	target := service.targets[12]
+	if target.ChannelID != 8 || target.GuildID != 4 {
+		t.Fatalf("other guild target changed: %+v", target)
+	}
+	if _, exists := service.rooms[8][12]; !exists {
+		t.Fatal("other guild room participant was removed")
+	}
 }
