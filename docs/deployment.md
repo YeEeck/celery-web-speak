@@ -2,7 +2,7 @@
 
 本文档是 Celery Web Speak 的完整生产部署与运维手册。只需要在具有固定公网 IPv4 的服务器上完成默认 Caddy Gateway 部署时，可直接按照 [README 标准流程](../README.md#生产部署) 操作；域名、自管反向代理、NAT、自定义端口、故障排查、更新回滚和数据备份等场景以本文档为准。
 
-当前稳定版本为 `v0.5.7`。生产环境应让仓库标签、部署文件和 `APP_IMAGE` 使用同一版本，不要长期跟随 `latest`。
+当前稳定版本为 `v0.5.8`。生产环境应让仓库标签、部署文件和 `APP_IMAGE` 使用同一版本，不要长期跟随 `latest`。
 
 ## 部署拓扑
 
@@ -39,7 +39,7 @@ Caddy 只承载网页、业务 WebSocket 和 LiveKit 信令，不转发音频数
 ### 1. 获取固定版本的部署文件
 
 ```bash
-git clone --branch v0.5.7 --depth 1 https://github.com/YeEeck/celery-web-speak.git
+git clone --branch v0.5.8 --depth 1 https://github.com/YeEeck/celery-web-speak.git
 cd celery-web-speak
 ```
 
@@ -73,7 +73,7 @@ BOOTSTRAP_ADMIN_PASSWORD=一段足够长的随机密码
 LIVEKIT_API_KEY=生成的Key
 LIVEKIT_API_SECRET=生成的Secret
 
-APP_IMAGE=ghcr.io/yeeeck/celery-web-speak:v0.5.7
+APP_IMAGE=ghcr.io/yeeeck/celery-web-speak:v0.5.8
 COMPOSE_PROFILES=gateway
 HTTPS_PORT=443
 ```
@@ -153,7 +153,7 @@ docker compose up -d app
 
 ## 国内网络环境拉取镜像
 
-在中国大陆网络环境中，从 `ghcr.io` 拉取镜像可能较慢或超时。Docker 的 `registry-mirrors` 只对 Docker Hub 生效，不能加速 `ghcr.io`。以下三种方式任选其一；除特别说明外，示例使用当前稳定版本 `v0.5.7`，镜像版本应与仓库标签保持一致。
+在中国大陆网络环境中，从 `ghcr.io` 拉取镜像可能较慢或超时。Docker 的 `registry-mirrors` 只对 Docker Hub 生效，不能加速 `ghcr.io`。以下三种方式任选其一；除特别说明外，示例使用当前稳定版本 `v0.5.8`，镜像版本应与仓库标签保持一致。
 
 ### 方式一：使用国内镜像源（推荐）
 
@@ -161,12 +161,12 @@ docker compose up -d app
 
 ```env
 # 阿里云 ACR 个人版示例，将实例地址与命名空间替换为维护者实际提供的值
-APP_IMAGE=crpi-xxxxxxxx.<region>.personal.cr.aliyuncs.com/<namespace>/celery-web-speak:v0.5.7
+APP_IMAGE=crpi-xxxxxxxx.<region>.personal.cr.aliyuncs.com/<namespace>/celery-web-speak:v0.5.8
 ```
 
 ```env
 # 腾讯云 CNB 示例，将命名空间替换为维护者实际提供的值
-APP_IMAGE=docker.cnb.cool/<namespace>/celery-web-speak:v0.5.7
+APP_IMAGE=docker.cnb.cool/<namespace>/celery-web-speak:v0.5.8
 ```
 
 将占位符替换为维护者在发布说明中提供的真实地址；若尚未提供对应镜像源，该地址不可用。修改后按[启动服务](#5-启动服务)执行 `docker compose pull` 与 `docker compose up -d`；若仓库要求登录，先执行 `docker login <registry-host>`。
@@ -178,7 +178,7 @@ APP_IMAGE=docker.cnb.cool/<namespace>/celery-web-speak:v0.5.7
 若维护者已把镜像同步到 Docker Hub，可将 `.env` 改为 Docker Hub 地址，让应用镜像与 `livekit/livekit-server`、`caddy` 共用同一套 Docker Hub 加速链路：
 
 ```env
-APP_IMAGE=docker.io/<dockerhub-user>/celery-web-speak:v0.5.7
+APP_IMAGE=docker.io/<dockerhub-user>/celery-web-speak:v0.5.8
 ```
 
 将 `<dockerhub-user>` 替换为维护者实际使用的 Docker Hub 命名空间。然后在宿主机配置 Docker Hub 镜像加速（地址替换为实际可用的镜像加速器）：
@@ -199,7 +199,7 @@ sudo systemctl restart docker
 再次说明：`registry-mirrors` 仅作用于 Docker Hub，对 `ghcr.io` 无效。若只能使用 GHCR 镜像且网络无法直连，可临时将 `.env` 中 `APP_IMAGE` 的 `ghcr.io` 替换为可用的 GHCR 代理前缀：
 
 ```env
-APP_IMAGE=ghcr.nju.edu.cn/yeeeck/celery-web-speak:v0.5.7
+APP_IMAGE=ghcr.nju.edu.cn/yeeeck/celery-web-speak:v0.5.8
 ```
 
 也可按当时可用情况使用 `ghcr.1ms.run`、`ghcr.m.daocloud.io` 等公益代理。公开代理可能限流、限制仓库白名单、变更域名或停止服务，镜像完整性也不由项目维护者控制，不建议长期用于生产；应急结束后应切回方式一或方式二。
@@ -315,17 +315,17 @@ sudo ufw allow 7882/udp
 
 ## 更新与回滚
 
-更新前先完成 SQLite 数据备份，并确认目标版本的发布说明。以下示例将服务更新到当前稳定版本 `v0.5.7`：
+更新前先完成 SQLite 数据备份，并确认目标版本的发布说明。以下示例将服务更新到当前稳定版本 `v0.5.8`：
 
 ```bash
-git fetch --depth 1 origin tag v0.5.7
-git checkout v0.5.7
+git fetch --depth 1 origin tag v0.5.8
+git checkout v0.5.8
 ```
 
 同步修改 `.env` 中的镜像版本：
 
 ```env
-APP_IMAGE=ghcr.io/yeeeck/celery-web-speak:v0.5.7
+APP_IMAGE=ghcr.io/yeeeck/celery-web-speak:v0.5.8
 ```
 
 检查配置并替换容器：
