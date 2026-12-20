@@ -22,6 +22,7 @@ const (
 	DeafenedAttribute        = "deafened"
 	VoiceGenerationAttribute = "voice_generation"
 	voiceTokenTTL            = 15 * time.Minute
+	revocationGraceTTL       = 2 * time.Minute
 	callRingTimeout          = 30 * time.Second
 )
 
@@ -51,6 +52,7 @@ type Service struct {
 	keyProvider    auth.KeyProvider
 	mu             sync.RWMutex
 	rooms          map[int64]map[int64]VoiceParticipant
+	channelGuilds  map[int64]int64
 	targets        map[int64]voiceTarget
 	callTargets    map[int64]callTarget
 	calls          map[int64]*call
@@ -88,16 +90,17 @@ type VoiceRoom struct {
 
 func New(url, publicURL, apiKey, apiSecret string) *Service {
 	return &Service{
-		apiKey:      apiKey,
-		apiSecret:   apiSecret,
-		publicURL:   publicURL,
-		room:        lksdk.NewRoomServiceClient(url, apiKey, apiSecret),
-		keyProvider: auth.NewSimpleKeyProvider(apiKey, apiSecret),
-		rooms:       make(map[int64]map[int64]VoiceParticipant),
-		targets:     make(map[int64]voiceTarget),
-		callTargets: make(map[int64]callTarget),
-		calls:       make(map[int64]*call),
-		now:         time.Now,
+		apiKey:        apiKey,
+		apiSecret:     apiSecret,
+		publicURL:     publicURL,
+		room:          lksdk.NewRoomServiceClient(url, apiKey, apiSecret),
+		keyProvider:   auth.NewSimpleKeyProvider(apiKey, apiSecret),
+		rooms:         make(map[int64]map[int64]VoiceParticipant),
+		channelGuilds: make(map[int64]int64),
+		targets:       make(map[int64]voiceTarget),
+		callTargets:   make(map[int64]callTarget),
+		calls:         make(map[int64]*call),
+		now:           time.Now,
 		schedule: func(delay time.Duration, fn func()) {
 			time.AfterFunc(delay, fn)
 		},
@@ -251,31 +254,130 @@ func (s *Service) SetChannelDeafened(ctx context.Context, userID, channelID int6
 	return err
 }
 
-func (s *Service) RemoveParticipant(ctx context.Context, userID int64) error {
-	s.mu.Lock()
-	roomNames := make(map[string]struct{})
-	target := s.targets[userID]
+func revokedVoiceTarget(target voiceTarget, guildID int64, roomName string, generation uint64, now time.Time) voiceTarget {
+	if target.GuildID > 0 {
+		guildID = target.GuildID
+	}
+	if target.RoomName != "" {
+		roomName = target.RoomName
+	}
+	if target.Generation > 0 {
+		generation = target.Generation
+	}
+	expiresAt := now.Add(revocationGraceTTL)
+	if target.ExpiresAt.After(expiresAt) {
+		expiresAt = target.ExpiresAt
+	}
+	return voiceTarget{
+		ChannelID:  0,
+		GuildID:    guildID,
+		RoomName:   roomName,
+		Generation: generation,
+		ExpiresAt:  expiresAt,
+	}
+}
+
+func (s *Service) targetGuildLocked(target voiceTarget) int64 {
+	if target.GuildID > 0 {
+		return target.GuildID
+	}
+	if guildID, _, ok := ParseGuildRoomName(target.RoomName); ok {
+		return guildID
+	}
 	if target.ChannelID > 0 {
-		roomNames[target.roomName()] = struct{}{}
+		return s.channelGuilds[target.ChannelID]
 	}
+	return 0
+}
+
+// removeParticipantLocked revokes a user's local voice presence and returns
+// every LiveKit room that must be asked to drop the identity. A revocation
+// tombstone outlives the original token so stale participants cannot return
+// through a later Refresh or participant_joined webhook.
+func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool, now time.Time) map[string]struct{} {
+	target, hasTarget := s.targets[userID]
+	roomNames := make(map[string]struct{})
+	targetGuildID := int64(0)
+	targetRoomName := ""
+	if hasTarget {
+		targetGuildID = s.targetGuildLocked(target)
+		targetRoomName = target.roomName()
+	}
+
+	changed := false
+	removedRoom := false
+	fallbackGuildID := int64(0)
+	fallbackRoomName := ""
+	fallbackGeneration := uint64(0)
 	for channelID, participants := range s.rooms {
-		if _, ok := participants[userID]; ok {
-			if target.ChannelID == channelID {
-				roomNames[target.roomName()] = struct{}{}
-			}
-			delete(participants, userID)
+		participant, ok := participants[userID]
+		if !ok {
+			continue
 		}
+		roomGuildID := s.guildForChannelLocked(channelID)
+		if !allGuilds && roomGuildID != guildID {
+			continue
+		}
+		roomName := ""
+		if roomGuildID > 0 {
+			roomName = GuildRoomName(roomGuildID, channelID)
+		} else if hasTarget && target.ChannelID == channelID {
+			roomName = targetRoomName
+		}
+		if roomName != "" {
+			roomNames[roomName] = struct{}{}
+			if fallbackRoomName == "" {
+				fallbackRoomName = roomName
+			}
+		}
+		if fallbackGuildID == 0 {
+			fallbackGuildID = roomGuildID
+		}
+		if participant.Generation > fallbackGeneration {
+			fallbackGeneration = participant.Generation
+		}
+		delete(participants, userID)
+		removedRoom = true
+		changed = true
 	}
-	if target.valid(s.now()) {
-		target.ChannelID = 0
-		s.targets[userID] = target
-	} else {
-		delete(s.targets, userID)
+
+	if hasTarget {
+		belongs := allGuilds || (targetGuildID > 0 && targetGuildID == guildID)
+		if belongs && (target.ChannelID > 0 || (target.ChannelID == 0 && removedRoom)) {
+			if targetRoomName != "" {
+				roomNames[targetRoomName] = struct{}{}
+			}
+			generation := target.Generation
+			if generation == 0 {
+				generation = fallbackGeneration
+			}
+			revoked := revokedVoiceTarget(target, targetGuildID, targetRoomName, generation, now)
+			if revoked.GuildID == 0 {
+				revoked.GuildID = fallbackGuildID
+			}
+			if revoked.RoomName == "" {
+				revoked.RoomName = fallbackRoomName
+			}
+			s.targets[userID] = revoked
+			changed = true
+		}
+	} else if removedRoom {
+		s.targets[userID] = voiceTarget{
+			ChannelID:  0,
+			GuildID:    fallbackGuildID,
+			RoomName:   fallbackRoomName,
+			Generation: fallbackGeneration,
+			ExpiresAt:  now.Add(revocationGraceTTL),
+		}
+		changed = true
 	}
-	if len(roomNames) > 0 {
+	if changed {
 		s.revision++
 	}
-	s.mu.Unlock()
+	return roomNames
+}
+
+func (s *Service) removeParticipantFromRooms(ctx context.Context, userID int64, roomNames map[string]struct{}) error {
 	var result error
 	for roomName := range roomNames {
 		_, err := s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: Identity(userID)})
@@ -284,15 +386,21 @@ func (s *Service) RemoveParticipant(ctx context.Context, userID int64) error {
 	return result
 }
 
+func (s *Service) RemoveParticipant(ctx context.Context, userID int64) error {
+	s.mu.Lock()
+	roomNames := s.removeParticipantLocked(userID, 0, true, s.now())
+	s.mu.Unlock()
+	return s.removeParticipantFromRooms(ctx, userID, roomNames)
+}
+
 // RemoveParticipantFromGuild revokes a user's current voice connection only
 // when that connection belongs to the specified guild. A connection in a
 // different guild must remain active.
 func (s *Service) RemoveParticipantFromGuild(ctx context.Context, userID, guildID int64) error {
-	target := s.currentTarget(userID)
-	if target.ChannelID == 0 || target.GuildID != guildID {
-		return nil
-	}
-	return s.RemoveParticipant(ctx, userID)
+	s.mu.Lock()
+	roomNames := s.removeParticipantLocked(userID, guildID, false, s.now())
+	s.mu.Unlock()
+	return s.removeParticipantFromRooms(ctx, userID, roomNames)
 }
 
 // RemoveParticipantFromChannel removes only the connection represented by
@@ -316,14 +424,10 @@ func (s *Service) RemoveParticipantFromChannel(ctx context.Context, userID, guil
 
 	s.mu.Lock()
 	changed := false
+	now := s.now()
 	current := s.targets[userID]
 	if current.GuildID == guildID && current.ChannelID == channelID && current.Generation == generation {
-		if current.valid(s.now()) {
-			current.ChannelID = 0
-			s.targets[userID] = current
-		} else {
-			delete(s.targets, userID)
-		}
+		s.targets[userID] = revokedVoiceTarget(current, guildID, roomName, generation, now)
 		changed = true
 	}
 	if stored, exists := s.rooms[channelID][userID]; exists && stored.Generation == participant.Generation {
@@ -357,6 +461,7 @@ func (s *Service) RemoveGuildParticipants(ctx context.Context, guildID int64) er
 func (s *Service) DeleteGuildRoom(ctx context.Context, guildID, channelID int64) error {
 	s.mu.Lock()
 	delete(s.rooms, channelID)
+	delete(s.channelGuilds, channelID)
 	for userID, target := range s.targets {
 		if target.GuildID == guildID && target.ChannelID == channelID {
 			target.ChannelID = 0
@@ -377,6 +482,7 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	rooms := make(map[int64]map[int64]VoiceParticipant)
+	channelGuilds := make(map[int64]int64)
 	targets := make(map[int64]voiceTarget)
 	for userID, target := range issuedTargets {
 		if target.valid(now) {
@@ -486,6 +592,7 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 			}
 			if rooms[channelID] == nil {
 				rooms[channelID] = make(map[int64]VoiceParticipant)
+				channelGuilds[channelID] = guildID
 			}
 			rooms[channelID][participant.UserID] = participant
 			if participant.Generation > targets[participant.UserID].Generation {
@@ -513,7 +620,7 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 		}
 		callEffects = append(callEffects, effects...)
 	}
-	changed, applied := s.replaceSnapshot(revision, rooms, targets, callTargets, calls)
+	changed, applied := s.replaceSnapshot(revision, rooms, channelGuilds, targets, callTargets, calls)
 	if !applied {
 		return false, nil
 	}
@@ -563,6 +670,7 @@ func (s *Service) ApplyWebhook(ctx context.Context, event *livekit.WebhookEvent)
 		if s.rooms[channelID] == nil {
 			s.rooms[channelID] = make(map[int64]VoiceParticipant)
 		}
+		s.channelGuilds[channelID] = guildID
 		if previous.ChannelID > 0 && previous.ChannelID != channelID {
 			delete(s.rooms[previous.ChannelID], participant.UserID)
 		}
@@ -600,6 +708,7 @@ func (s *Service) ApplyWebhook(ctx context.Context, event *livekit.WebhookEvent)
 	case webhook.EventRoomFinished:
 		s.mu.Lock()
 		delete(s.rooms, channelID)
+		delete(s.channelGuilds, channelID)
 		s.revision++
 		s.mu.Unlock()
 		return true
@@ -628,9 +737,17 @@ func (s *Service) VoiceRooms() []VoiceRoom {
 }
 
 func (s *Service) guildForChannelLocked(channelID int64) int64 {
+	if guildID := s.channelGuilds[channelID]; guildID > 0 {
+		return guildID
+	}
 	for _, target := range s.targets {
 		if target.ChannelID == channelID {
-			return target.GuildID
+			if target.GuildID > 0 {
+				return target.GuildID
+			}
+			if guildID, _, ok := ParseGuildRoomName(target.RoomName); ok {
+				return guildID
+			}
 		}
 	}
 	return 0
@@ -697,15 +814,18 @@ func (s *Service) snapshotState() (uint64, map[int64]voiceTarget, map[int64]call
 	return s.revision, targets, callTargets, calls
 }
 
-func (s *Service) replaceSnapshot(revision uint64, rooms map[int64]map[int64]VoiceParticipant, targets map[int64]voiceTarget, callTargets map[int64]callTarget, calls map[int64]*call) (bool, bool) {
+func (s *Service) replaceSnapshot(revision uint64, rooms map[int64]map[int64]VoiceParticipant, channelGuilds map[int64]int64, targets map[int64]voiceTarget, callTargets map[int64]callTarget, calls map[int64]*call) (bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.revision != revision {
 		return false, false
 	}
-	changed := !voiceRoomMapsEqual(s.rooms, rooms)
+	roomsChanged := !voiceRoomMapsEqual(s.rooms, rooms)
+	channelGuildsChanged := !int64MapsEqual(s.channelGuilds, channelGuilds)
+	changed := roomsChanged || channelGuildsChanged
 	if changed || !targetMapsEqual(s.targets, targets) || !callTargetMapsEqual(s.callTargets, callTargets) || !callMapsEqual(s.calls, calls) {
 		s.rooms = rooms
+		s.channelGuilds = channelGuilds
 		s.targets = targets
 		s.callTargets = callTargets
 		s.calls = calls
@@ -722,6 +842,18 @@ func (s *Service) replaceSnapshot(revision uint64, rooms map[int64]map[int64]Voi
 		s.revision++
 	}
 	return changed, true
+}
+
+func int64MapsEqual(a, b map[int64]int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, value := range a {
+		if other, ok := b[key]; !ok || other != value {
+			return false
+		}
+	}
+	return true
 }
 
 func voiceRoomMapsEqual(a, b map[int64]map[int64]VoiceParticipant) bool {
@@ -811,21 +943,30 @@ func newerParticipant(candidate, current VoiceParticipant) bool {
 
 func (s *Service) DeleteRoomsExcept(ctx context.Context, valid map[int64]struct{}) (bool, error) {
 	s.mu.RLock()
-	invalid := make([]voiceTarget, 0)
+	invalid := make(map[int64]int64)
 	for channelID := range s.rooms {
-		if _, exists := valid[channelID]; !exists {
+		if _, exists := valid[channelID]; exists {
+			continue
+		}
+		guildID := s.channelGuilds[channelID]
+		if guildID == 0 {
 			for _, target := range s.targets {
 				if target.ChannelID == channelID {
-					invalid = append(invalid, target)
-					break
+					guildID = s.targetGuildLocked(target)
+					if guildID > 0 {
+						break
+					}
 				}
 			}
+		}
+		if guildID > 0 {
+			invalid[channelID] = guildID
 		}
 	}
 	s.mu.RUnlock()
 	var result error
-	for _, target := range invalid {
-		result = errors.Join(result, s.DeleteGuildRoom(ctx, target.GuildID, target.ChannelID))
+	for channelID, guildID := range invalid {
+		result = errors.Join(result, s.DeleteGuildRoom(ctx, guildID, channelID))
 	}
 	return len(invalid) > 0, result
 }

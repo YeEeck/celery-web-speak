@@ -139,6 +139,8 @@ class FakeRoom {
   disconnectCalls = 0
   startAudioCalls = 0
   connectError: Error | null = null
+  connectGate: Promise<void> | null = null
+  disconnectGate: Promise<void> | null = null
   localParticipant = new FakeParticipant('user-1', 'me')
   remoteParticipants = new Map<string, FakeParticipant>()
 
@@ -155,12 +157,14 @@ class FakeRoom {
 
   async connect() {
     this.connectCalls += 1
+    if (this.connectGate) await this.connectGate
     if (this.connectError) throw this.connectError
     return this
   }
 
-  disconnect() {
+  async disconnect() {
     this.disconnectCalls += 1
+    if (this.disconnectGate) await this.disconnectGate
   }
 
   async startAudio() {
@@ -304,6 +308,7 @@ interface Harness {
   removeAllCalls: number
   audioSinks: Array<{ deviceId: string }>
   audioContexts: FakeAudioContext[]
+  roomOptions: Array<Record<string, unknown>>
   voiceTokenCalls: number
   voiceLeaveCalls: number
   pendingTokens: Array<{ resolve: (value: VoiceCredentials) => void }>
@@ -352,6 +357,7 @@ function makeHarness(): Harness {
   const appendedElements: Array<{ userId: string }> = []
   const audioSinks: Array<{ deviceId: string }> = []
   const audioContexts: FakeAudioContext[] = []
+  const roomOptions: Array<Record<string, unknown>> = []
   const pendingTokens: Array<{ resolve: (value: VoiceCredentials) => void }> = []
   const room = new FakeRoom()
   const monitor = new FakeSpeechDetectionEngine()
@@ -366,6 +372,7 @@ function makeHarness(): Harness {
     appendedElements,
     audioSinks,
     audioContexts,
+    roomOptions,
     voiceTokenCalls: 0,
     voiceLeaveCalls: 0,
     removeAllCalls: 0,
@@ -430,7 +437,10 @@ function makeHarness(): Harness {
       return { url: 'ws://fake', token: 'token', roomName: 'guild-3-channel-7', channelId: 7 }
     },
     postVoiceLeave: async () => { harness.voiceLeaveCalls += 1 },
-    createRoom: () => room as unknown as ReturnType<VoiceSessionContext['createRoom']>,
+    createRoom: (options) => {
+      roomOptions.push(options as unknown as Record<string, unknown>)
+      return room as unknown as ReturnType<VoiceSessionContext['createRoom']>
+    },
     createVoiceAudioContexts: () => {
       const context = new FakeAudioContext()
       audioContexts.push(context)
@@ -446,6 +456,7 @@ function makeHarness(): Harness {
     applyAudioSink: (_element, deviceId) => { audioSinks.push({ deviceId }) },
     subscribePageHide: (callback) => { pageHideCallbacks.push(callback) },
     sendBeacon: (url) => { beacons.push(url) },
+    isAndroidShell: () => false,
   }
   harness.session = useVoiceSession(harness.ctx)
   return harness
@@ -511,6 +522,26 @@ test('join aborts when the session changes mid-flight', async () => {
   assert.equal(h.room.connectCalls, 0)
 })
 
+test('leave during a pending connect releases the room instead of orphaning it', async () => {
+  const h = makeHarness()
+  let releaseConnect: () => void = () => undefined
+  h.room.connectGate = new Promise((resolve) => { releaseConnect = resolve })
+  const joinPromise = h.session.join(7)
+  await flushPromises()
+  assert.equal(h.room.connectCalls, 1)
+
+  await h.session.leave({ intent: 'active' })
+  assert.equal(h.room.disconnectCalls, 1)
+  assert.equal(h.session.status.value, 'idle')
+  assert.equal(h.session.room(), null)
+
+  releaseConnect()
+  await joinPromise
+  assert.ok(h.room.disconnectCalls >= 1)
+  assert.equal(h.session.status.value, 'idle')
+  assert.equal(h.session.room(), null)
+})
+
 test('leave disconnects, clears state and notifies the guild', async () => {
   const h = makeHarness()
   await h.session.join(7)
@@ -523,6 +554,51 @@ test('leave disconnects, clears state and notifies the guild', async () => {
   assert.equal(h.removeAllCalls, 1)
   assert.ok(h.signals.includes('voice-self-left'))
   assert.ok(h.followPlaybackCalls.some((call) => call.deafened === false))
+})
+
+test('leave waits for room disconnect before finishing and notifying the guild', async () => {
+  const h = makeHarness()
+  await h.session.join(7)
+  let releaseDisconnect: () => void = () => undefined
+  h.room.disconnectGate = new Promise((resolve) => { releaseDisconnect = resolve })
+  let finished = false
+  const leavePromise = h.session.leave({ intent: 'active' }).then(() => { finished = true })
+  await flushPromises()
+  assert.equal(finished, false)
+  assert.equal(h.voiceLeaveCalls, 0)
+
+  releaseDisconnect()
+  await leavePromise
+  assert.equal(finished, true)
+  assert.equal(h.room.disconnectCalls, 1)
+  assert.equal(h.voiceLeaveCalls, 1)
+  assert.equal(h.session.status.value, 'idle')
+})
+
+test('leave still disconnects and notifies when stopping application audio fails', async () => {
+  const h = makeHarness()
+  await h.session.join(7)
+  h.ctx.stopApplicationAudio = async () => {
+    throw new Error('stop application audio failed')
+  }
+  await h.session.leave({ intent: 'active' })
+  assert.equal(h.room.disconnectCalls, 1)
+  assert.equal(h.voiceLeaveCalls, 1)
+  assert.equal(h.session.status.value, 'idle')
+  assert.equal(h.session.connectedChannelId.value, null)
+})
+
+test('leave still resets locally and refreshes rooms when postVoiceLeave fails', async () => {
+  const h = makeHarness()
+  await h.session.join(7)
+  const refreshesBefore = h.state.requestVoiceRoomsRefreshCalls
+  h.ctx.postVoiceLeave = async () => {
+    throw new Error('leave request failed')
+  }
+  await assert.doesNotReject(h.session.leave({ intent: 'active' }))
+  assert.equal(h.room.disconnectCalls, 1)
+  assert.equal(h.session.status.value, 'idle')
+  assert.equal(h.state.requestVoiceRoomsRefreshCalls, refreshesBefore + 1)
 })
 
 test('in-session sound playback follows session output, not a reappeared preferred', async () => {
@@ -678,9 +754,19 @@ test('setMutedSpeakingReminderEnabled persists the preference', () => {
 test('pagehide sends a leave beacon while joined', async () => {
   const h = makeHarness()
   await h.session.join(7)
+  assert.equal(h.roomOptions[0].disconnectOnPageLeave, true)
   h.pageHideCallbacks[0]()
   assert.equal(h.beacons.length, 1)
   assert.match(h.beacons[0], /\/guilds\/3\/voice\/leave/)
+})
+
+test('android shell keeps page-leave disconnect disabled and skips the leave beacon', async () => {
+  const h = makeHarness()
+  h.ctx.isAndroidShell = () => true
+  await h.session.join(7)
+  assert.equal(h.roomOptions[0].disconnectOnPageLeave, false)
+  h.pageHideCallbacks[0]()
+  assert.equal(h.beacons.length, 0)
 })
 
 test('pagehide stays silent when not joined', async () => {

@@ -731,7 +731,7 @@ func (s *Server) handleGuildVoiceParticipantDisconnect(w http.ResponseWriter, r 
 		writeError(w, http.StatusBadRequest, "voice_channel_required", "目标不是语音频道")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	err = s.media.RemoveParticipantFromChannel(ctx, targetID, guildID, channelID)
 	cancel()
 	if errors.Is(err, media.ErrParticipantNotInVoiceChannel) {
@@ -742,33 +742,42 @@ func (s *Server) handleGuildVoiceParticipantDisconnect(w http.ResponseWriter, r 
 		s.internalError(w, "disconnect guild voice participant", err)
 		return
 	}
-	if err := s.store.RecordGuildVoiceDisconnect(r.Context(), guildID, currentUser(r).ID, targetID, channelID); err != nil {
-		s.internalError(w, "record guild voice disconnect", err)
+	recordCtx, recordCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	recordErr := s.store.RecordGuildVoiceDisconnect(recordCtx, guildID, currentUser(r).ID, targetID, channelID)
+	recordCancel()
+	s.hub.SendUser(targetID, "voice_disconnected_by_moderator", map[string]int64{"guildId": guildID, "channelId": channelID})
+	broadcastCtx, broadcastCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	s.broadcastVoiceRooms(broadcastCtx, guildID)
+	broadcastCancel()
+	if recordErr != nil {
+		s.internalError(w, "record guild voice disconnect", recordErr)
 		return
 	}
-	s.hub.SendUser(targetID, "voice_disconnected_by_moderator", map[string]int64{"guildId": guildID, "channelId": channelID})
-	s.broadcastVoiceRooms(r.Context())
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleGuildVoiceLeave(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	guildID := guildMembership(r).GuildID
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	err := s.media.RemoveParticipantFromGuild(ctx, user.ID, guildID)
 	cancel()
 	if err != nil {
 		s.logger.Warn("remove guild voice participant on leave", "guild_id", guildID, "user_id", user.ID, "error", err)
 	}
-	s.broadcastVoiceRooms(r.Context())
+	broadcastCtx, broadcastCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	s.broadcastVoiceRooms(broadcastCtx, guildID)
+	broadcastCancel()
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) removeFromGuildVoice(r *http.Request, guildID, userID int64) {
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	if err := s.media.RemoveParticipantFromGuild(ctx, userID, guildID); err != nil {
 		s.logger.Warn("remove guild voice participant", "guild_id", guildID, "user_id", userID, "error", err)
 	}
-	s.broadcastVoiceRooms(ctx)
+	cancel()
+	broadcastCtx, broadcastCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	s.broadcastVoiceRooms(broadcastCtx, guildID)
+	broadcastCancel()
 }
