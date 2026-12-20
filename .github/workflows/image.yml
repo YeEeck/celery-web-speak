@@ -178,3 +178,65 @@ jobs:
             fi
           done
           exit "$failed"
+
+  release:
+    runs-on: ubuntu-latest
+    needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
+    permissions:
+      contents: write
+      packages: read
+    env:
+      TAG: ${{ github.ref_name }}
+      SOURCE_IMAGE: ${{ needs.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: setup_crane
+        name: 安装 crane
+        uses: imjasonh/setup-crane@v0.7
+
+      - id: notes
+        name: 生成 Release 说明
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag 不符合 vMAJOR.MINOR.PATCH，无法生成 Release：$TAG" >&2
+            exit 1
+          fi
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          jq -r --arg version "$version" '
+            (first(.[] | select(.version == $version)) // error("CHANGELOG.json 缺少版本 " + $version)) as $entry
+            | "## 更新内容（\($entry.date)）\n\n" + ($entry.changes | map("- " + .) | join("\n"))
+          ' internal/httpapi/CHANGELOG.json > "$notes_file"
+          echo "path=${notes_file}" >> "$GITHUB_OUTPUT"
+
+      - id: asset
+        name: 导出 linux/amd64 离线镜像包
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          asset_dir="${RUNNER_TEMP}/release-asset"
+          mkdir -p "$asset_dir"
+          tar_path="${asset_dir}/celery-web-speak-${TAG}-linux-amd64.tar"
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+          crane pull --platform linux/amd64 "${SOURCE_IMAGE}:${TAG}" "$tar_path"
+          gzip -f "$tar_path"
+          echo "path=${tar_path}.gz" >> "$GITHUB_OUTPUT"
+
+      - name: 创建或更新 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES_FILE: ${{ steps.notes.outputs.path }}
+          ASSET_FILE: ${{ steps.asset.outputs.path }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file "$NOTES_FILE" --verify-tag
+          fi
+          gh release upload "$TAG" "$ASSET_FILE" --clobber
