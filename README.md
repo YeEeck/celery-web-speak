@@ -57,7 +57,7 @@ Celery Web Speak 是一个让单次部署承载多个小型固定群体的在线
 
 以下流程适用于直接拥有固定公网 IPv4 的 Linux amd64 主机。Caddy Gateway 会自动为公网 IP 申请浏览器信任的 HTTPS 证书，生产服务器只拉取预构建镜像。
 
-域名或自管 Nginx、NAT、非默认端口、UFW、故障排查、更新回滚和数据备份参见[完整生产部署指南](docs/deployment.md)。国内服务器拉取 GHCR 镜像不稳定时，可参照[国内网络环境拉取镜像](docs/deployment.md#国内网络环境拉取镜像)切换 Docker Hub、国内镜像源或应急代理。
+域名或自管 Nginx、NAT、非默认端口、UFW、故障排查、更新回滚和数据备份参见[完整生产部署指南](docs/deployment.md)。国内服务器拉取 GHCR 镜像不稳定时，可参照[国内网络环境拉取镜像](docs/deployment.md#国内网络环境拉取镜像)切换 Docker Hub、国内镜像源、应急代理或离线镜像包。
 
 ### 前置条件
 
