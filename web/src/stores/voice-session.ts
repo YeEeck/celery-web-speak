@@ -244,7 +244,7 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
   ctx.subscribePageHide(() => {
     if (ctx.isAndroidShell()) return
     const guildId = connectedGuildId.value
-    if (!joined.value || guildId === null) return
+    if (!joined.value || guildId === null || (!room && !connectedGeneration)) return
     const query = connectedGeneration ? `?generation=${encodeURIComponent(connectedGeneration)}` : ''
     ctx.sendBeacon(`/api/guilds/${guildId}/voice/leave${query}`)
   })

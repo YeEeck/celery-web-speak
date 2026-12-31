@@ -570,6 +570,26 @@ func TestRemoveParticipantLogsStructuredDetails(t *testing.T) {
 	if entry["level"] != "WARN" || entry["reason"] != "admin_remove" || entry["error"] != "boom" {
 		t.Fatalf("unexpected warn log entry: %+v", entry)
 	}
+
+	buf.Reset()
+	fake.removeErr = nil
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: generation, ExpiresAt: time.Now().Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+	if err := service.RemoveParticipantFromGuild(context.Background(), 12, 3); err != nil {
+		t.Fatalf("remove guild participant: %v", err)
+	}
+	entry = nil
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("decode guild_remove log entry %q: %v", buf.String(), err)
+	}
+	if entry["reason"] != "guild_remove" {
+		t.Fatalf("guild removal log reason = %v, want guild_remove", entry["reason"])
+	}
 }
 
 func TestApplyWebhookIgnoresStaleSameRoomJoinWithoutKicking(t *testing.T) {

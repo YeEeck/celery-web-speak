@@ -469,7 +469,7 @@ func (s *Service) RemoveParticipant(ctx context.Context, userID int64) error {
 // when that connection belongs to the specified guild. A connection in a
 // different guild must remain active.
 func (s *Service) RemoveParticipantFromGuild(ctx context.Context, userID, guildID int64) error {
-	_, err := s.RemoveParticipantFromGuildWithGeneration(ctx, userID, guildID, 0)
+	_, err := s.removeParticipantFromGuildWithGeneration(ctx, "guild_remove", userID, guildID, 0)
 	return err
 }
 
@@ -478,6 +478,10 @@ func (s *Service) RemoveParticipantFromGuild(ctx context.Context, userID, guildI
 // target or room participant matches that generation, so a stale leave or
 // pagehide beacon from another client cannot kick a newer session.
 func (s *Service) RemoveParticipantFromGuildWithGeneration(ctx context.Context, userID, guildID int64, generation uint64) (bool, error) {
+	return s.removeParticipantFromGuildWithGeneration(ctx, "leave", userID, guildID, generation)
+}
+
+func (s *Service) removeParticipantFromGuildWithGeneration(ctx context.Context, reason string, userID, guildID int64, generation uint64) (bool, error) {
 	s.mu.Lock()
 	previous := s.targets[userID]
 	roomNames, changed := s.removeParticipantLocked(userID, guildID, false, generation, s.now())
@@ -495,7 +499,7 @@ func (s *Service) RemoveParticipantFromGuildWithGeneration(ctx context.Context, 
 		}
 		return false, nil
 	}
-	return true, s.removeParticipantFromRooms(ctx, "leave", userID, roomNames, previous.ChannelID, revoked.Generation, previous.Generation)
+	return true, s.removeParticipantFromRooms(ctx, reason, userID, roomNames, previous.ChannelID, revoked.Generation, previous.Generation)
 }
 
 // RemoveParticipantFromChannel removes only the connection represented by

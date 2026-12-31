@@ -763,16 +763,14 @@ func (s *Server) handleGuildVoiceLeave(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	guildID := guildMembership(r).GuildID
 	rawGeneration := strings.TrimSpace(r.URL.Query().Get("generation"))
-	if r.ContentLength != 0 {
+	if rawGeneration == "" && r.ContentLength != 0 {
 		var input struct {
 			Generation string `json:"generation"`
 		}
 		if !decodeJSON(w, r, &input) {
 			return
 		}
-		if rawGeneration == "" {
-			rawGeneration = strings.TrimSpace(input.Generation)
-		}
+		rawGeneration = strings.TrimSpace(input.Generation)
 	}
 	var generation uint64
 	if rawGeneration != "" {

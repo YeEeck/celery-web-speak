@@ -345,6 +345,16 @@ func TestGuildVoiceLeaveGenerationGuard(t *testing.T) {
 		t.Fatalf("stale query leave status = %d %s", recorder.Code, recorder.Body.String())
 	}
 
+	// Query param with unknown ContentLength (-1, e.g. chunked empty body) must succeed.
+	request = httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave?generation=1", nil)
+	request.ContentLength = -1
+	request.AddCookie(&http.Cookie{Name: "test_session", Value: sessionToken})
+	recorder = httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("chunked empty body query leave status = %d %s", recorder.Code, recorder.Body.String())
+	}
+
 	// JSON body with stale generation must be ignored with 204.
 	request = httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave", bytes.NewBufferString(`{"generation":"1"}`))
 	request.Header.Set("Content-Type", "application/json")

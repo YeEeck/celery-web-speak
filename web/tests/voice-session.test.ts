@@ -781,6 +781,21 @@ test('pagehide stays silent when not joined', async () => {
   assert.equal(h.beacons.length, 0)
 })
 
+test('pagehide stays silent while connecting before voice token arrives', async () => {
+  const h = makeHarness()
+  let releaseToken!: (value: VoiceCredentials) => void
+  h.ctx.fetchVoiceToken = () => new Promise((resolve) => {
+    releaseToken = resolve
+  })
+  const joinPromise = h.session.join(7)
+  await flushPromises()
+  assert.equal(h.session.status.value, 'connecting')
+  h.pageHideCallbacks[0]()
+  assert.equal(h.beacons.length, 0)
+  releaseToken({ url: 'ws://fake', token: 'token', roomName: 'guild-3-channel-7', channelId: 7, generation: '9007199254740993123' })
+  await joinPromise
+})
+
 test('startAudioIfNeeded skips SDK startAudio while the custom context is running (ADR-0031)', async () => {
   const h = makeHarness()
   await h.session.join(7)
