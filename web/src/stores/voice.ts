@@ -20,6 +20,7 @@ import { useVoiceMuteDeafenModule } from './voice-mute-deafen.ts'
 import { useVoicePresence } from './voice-presence.ts'
 import { useVoiceSession } from './voice-session.ts'
 import { useVoiceCall } from './voice-call.ts'
+import { createVoiceShellSessionReporter } from './voice-shell-session.ts'
 import { parseCallSignal, type CallPeer } from './call-signal.ts'
 import { useCallExperience } from './call-experience.ts'
 import { useCallPermissionsStore } from './call-permissions.ts'
@@ -388,6 +389,21 @@ export const useVoiceStore = defineStore('voice', () => {
     signal: (occurrence) => sounds.signal(occurrence),
     showToast: (message, type) => toast.show(message, type),
   })
+
+  // Android 壳保活（Ticket 03）：统一观察频道语音与 1:1 通话的活跃态，汇总成
+  // 壳端需要的 (active, label) 并在实质变化时上报；普通浏览器与旧版壳（未提供
+  // setVoiceSessionState）由可选链静默跳过。初始基线是空闲，空闲启动不上报。
+  const voiceShellSession = createVoiceShellSessionReporter()
+  watch(
+    () => ({
+      channelStatus: session.status.value,
+      channelName: session.connectedChannelName.value,
+      callStatus: call.status.value,
+      callPeerName: call.peer.value?.displayName ?? '',
+    }),
+    (input) => voiceShellSession.update(input),
+    { immediate: true },
+  )
 
   // 把 WS 点到点 call_* 事件路由给通话会话。app.ts 在 handleEvent 里按
   // call_ 前缀统一转发到这里注册的 handler（模块级，避免 app ↔ voice 循环依赖）。

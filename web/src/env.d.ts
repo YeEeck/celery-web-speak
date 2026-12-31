@@ -8,6 +8,13 @@ declare global {
     desktopApplicationAudio?: DesktopApplicationAudioBridge
     desktopVoiceOverlay?: DesktopVoiceOverlayBridge
     /** Injected by the Android shell via addJavascriptInterface so the web app can report itself as android. */
-    celeryShell?: { platform: () => string; version: () => string }
+    celeryShell?: {
+      platform: () => string
+      version: () => string
+      /** Present only on newer Android shells; callers must optional-chain it. */
+      setVoiceSessionState?: (active: boolean, label: string) => void
+      /** Present only on newer Android shells; opens the shell's keep-alive guide. */
+      openKeepAliveSettings?: () => void
+    }
   }
 }
