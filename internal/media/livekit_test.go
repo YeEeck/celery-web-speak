@@ -691,3 +691,115 @@ func TestRemoveParticipantFromGuildWithGenerationProtectsNewerSession(t *testing
 		t.Fatalf("matching leave tombstone = %+v", target)
 	}
 }
+
+func TestRefreshKeepsActiveSameRoomParticipantWhenNewerTokenNeverConnected(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	now := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	roomName := GuildRoomName(3, 7)
+	activeGen := uint64(now.UnixNano())
+	unconnectedGen := activeGen + 10
+	fake := &scriptedRoomService{
+		rooms: []*livekit.Room{{Name: roomName}},
+		participants: map[string][]*livekit.ParticipantInfo{
+			roomName: {liveKitParticipant(12, activeGen)},
+		},
+	}
+	service.room = fake
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: unconnectedGen, ExpiresAt: now.Add(voiceTokenTTL),
+	}
+
+	if _, err := service.Refresh(context.Background()); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if len(fake.removals) != 0 {
+		t.Fatalf("refresh kicked active same-room session: %+v", fake.removals)
+	}
+	rooms := service.VoiceRooms()
+	if len(rooms) != 1 || len(rooms[0].Participants) != 1 || rooms[0].Participants[0].Generation != activeGen {
+		t.Fatalf("active participant missing after refresh: %+v", rooms)
+	}
+	if target := service.targets[12]; target.Generation != unconnectedGen {
+		t.Fatalf("newer same-room target was overwritten: %+v", target)
+	}
+
+	// Cross-room mismatch must still be kicked.
+	otherRoom := GuildRoomName(3, 8)
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 8, RoomName: otherRoom,
+		Generation: unconnectedGen, ExpiresAt: now.Add(voiceTokenTTL),
+	}
+	if _, err := service.Refresh(context.Background()); err != nil {
+		t.Fatalf("cross-room refresh: %v", err)
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != roomName {
+		t.Fatalf("cross-room mismatch removals = %+v, want room %s", fake.removals, roomName)
+	}
+}
+
+type hookableRoomService struct {
+	scriptedRoomService
+	onRemove func(participant *livekit.RoomParticipantIdentity)
+}
+
+func (r *hookableRoomService) RemoveParticipant(ctx context.Context, participant *livekit.RoomParticipantIdentity) (*livekit.RemoveParticipantResponse, error) {
+	if r.onRemove != nil {
+		r.onRemove(participant)
+	}
+	return r.scriptedRoomService.RemoveParticipant(ctx, participant)
+}
+
+func TestRefreshSkipsRemovalWhenUserRejoinedSameRoomBeforeUnlock(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	now := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	roomA := GuildRoomName(3, 7)
+	roomB := GuildRoomName(3, 8)
+	gen1 := uint64(now.UnixNano())
+	gen2 := gen1 + 10
+	gen3 := gen2 + 10
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 8, RoomName: roomB,
+		Generation: gen2, ExpiresAt: now.Add(voiceTokenTTL),
+	}
+	service.targets[99] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomA,
+		Generation: gen2, ExpiresAt: now.Add(voiceTokenTTL),
+	}
+	fake := &hookableRoomService{
+		scriptedRoomService: scriptedRoomService{
+			rooms: []*livekit.Room{{Name: roomA}, {Name: roomB}},
+			participants: map[string][]*livekit.ParticipantInfo{
+				roomA: {liveKitParticipant(12, gen1), liveKitParticipant(99, gen1)},
+				roomB: {liveKitParticipant(12, gen2), liveKitParticipant(99, gen2)},
+			},
+		},
+	}
+	// When the first removal fires (for user 12 in roomA), simulate user 99
+	// rejoining roomB with a newer generation before its queued removal runs.
+	fake.onRemove = func(p *livekit.RoomParticipantIdentity) {
+		if p.Identity == Identity(12) {
+			service.mu.Lock()
+			service.targets[99] = voiceTarget{
+				GuildID: 3, ChannelID: 8, RoomName: roomB,
+				Generation: gen3, ExpiresAt: now.Add(voiceTokenTTL),
+			}
+			service.mu.Unlock()
+		}
+	}
+	service.room = fake
+
+	if _, err := service.Refresh(context.Background()); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	for _, removal := range fake.removals {
+		if removal.Identity == Identity(99) && removal.Room == roomB {
+			t.Fatalf("refresh removed user 99 from %s after newer rejoin: %+v", roomB, fake.removals)
+		}
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Identity != Identity(12) || fake.removals[0].Room != roomA {
+		t.Fatalf("unexpected removals: %+v", fake.removals)
+	}
+}

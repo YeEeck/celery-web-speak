@@ -689,16 +689,31 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 				continue
 			}
 			if target, exists := issuedTargets[participant.UserID]; exists && target.valid(now) && !target.accepts(roomInfo.Name, channelID, participant.Generation) {
-				removals = append(removals, participantRemoval{
-					reason:                "refresh_target_mismatch",
-					room:                  roomInfo.Name,
-					identity:              participant.Identity,
-					userID:                participant.UserID,
-					targetChannel:         target.ChannelID,
-					targetGeneration:      target.Generation,
-					participantGeneration: participant.Generation,
-				})
-				continue
+				if target.ChannelID == channelID && target.roomName() == roomInfo.Name {
+					// Same-room token renewal/retry: LiveKit handles eviction via
+					// DUPLICATE_IDENTITY if the newer token actually connects. Avoid
+					// kicking an active session when the newer token never connected.
+					if s.logger != nil {
+						s.logger.Info("kept active same-room participant despite newer target",
+							"room", roomInfo.Name,
+							"identity", participant.Identity,
+							"target_channel", target.ChannelID,
+							"target_generation", target.Generation,
+							"participant_generation", participant.Generation,
+						)
+					}
+				} else {
+					removals = append(removals, participantRemoval{
+						reason:                "refresh_target_mismatch",
+						room:                  roomInfo.Name,
+						identity:              participant.Identity,
+						userID:                participant.UserID,
+						targetChannel:         target.ChannelID,
+						targetGeneration:      target.Generation,
+						participantGeneration: participant.Generation,
+					})
+					continue
+				}
 			}
 			previousChannel := participantChannel(rooms, participant.UserID)
 			if previousChannel > 0 {
@@ -762,6 +777,25 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	for _, removal := range removals {
+		if removal.userID > 0 {
+			s.mu.RLock()
+			current := s.targets[removal.userID]
+			checkNow := s.now()
+			s.mu.RUnlock()
+			if current.valid(checkNow) && current.ChannelID > 0 && current.roomName() == removal.room && current.Generation > removal.participantGeneration {
+				if s.logger != nil {
+					s.logger.Info("skipped stale refresh removal",
+						"reason", removal.reason,
+						"room", removal.room,
+						"identity", removal.identity,
+						"target_channel", current.ChannelID,
+						"target_generation", current.Generation,
+						"participant_generation", removal.participantGeneration,
+					)
+				}
+				continue
+			}
+		}
 		_ = s.removeParticipant(ctx, removal)
 	}
 	s.executeCallObservationEffects(ctx, callEffects)
