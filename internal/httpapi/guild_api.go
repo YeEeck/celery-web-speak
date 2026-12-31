@@ -680,6 +680,7 @@ func (s *Server) handleGuildVoiceToken(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "create guild voice token", err)
 		return
 	}
+	s.logger.Info("issued guild voice token", "guild_id", guildMembership(r).GuildID, "channel_id", channelID, "user_id", currentUser(r).ID, "room", credentials.RoomName)
 	writeJSON(w, http.StatusOK, credentials)
 }
 
@@ -745,6 +746,7 @@ func (s *Server) handleGuildVoiceParticipantDisconnect(w http.ResponseWriter, r 
 	recordCtx, recordCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	recordErr := s.store.RecordGuildVoiceDisconnect(recordCtx, guildID, currentUser(r).ID, targetID, channelID)
 	recordCancel()
+	s.logger.Info("moderator disconnected guild voice participant", "guild_id", guildID, "channel_id", channelID, "actor_user_id", currentUser(r).ID, "target_user_id", targetID)
 	s.hub.SendUser(targetID, "voice_disconnected_by_moderator", map[string]int64{"guildId": guildID, "channelId": channelID})
 	broadcastCtx, broadcastCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	s.broadcastVoiceRooms(broadcastCtx, guildID)
@@ -764,6 +766,8 @@ func (s *Server) handleGuildVoiceLeave(w http.ResponseWriter, r *http.Request) {
 	cancel()
 	if err != nil {
 		s.logger.Warn("remove guild voice participant on leave", "guild_id", guildID, "user_id", user.ID, "error", err)
+	} else {
+		s.logger.Info("handled guild voice leave", "guild_id", guildID, "user_id", user.ID)
 	}
 	broadcastCtx, broadcastCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	s.broadcastVoiceRooms(broadcastCtx, guildID)

@@ -35,6 +35,7 @@ func main() {
 	}
 
 	mediaService := media.New(cfg.LiveKitURL, cfg.LiveKitPublicURL, cfg.LiveKitAPIKey, cfg.LiveKitAPISecret)
+	mediaService.SetLogger(logger)
 	mediaService.SetVoiceTimeAccumulator(db)
 	api := httpapi.New(cfg, db, mediaService, logger)
 	server := &http.Server{

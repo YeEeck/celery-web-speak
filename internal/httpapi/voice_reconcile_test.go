@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -279,5 +280,44 @@ func TestGuildVoiceLeaveContinuesAfterRequestContextCancellation(t *testing.T) {
 	item := waitForGuildEvent(t, connection, guildID, "voice_rooms")
 	if _, ok := item.Data.([]any); !ok {
 		t.Fatalf("voice_rooms data = %#v, want array", item.Data)
+	}
+}
+
+func TestHTTPRequestLogsIncludeStatusAndUserID(t *testing.T) {
+	_, liveKit := newFakeLiveKitServer(t)
+	db, admin, server := newVoiceHTTPTestServer(t, liveKit.URL)
+	var buf bytes.Buffer
+	server.logger = slog.New(slog.NewJSONHandler(&buf, nil))
+	ctx := context.Background()
+	guildID, err := db.DefaultGuildID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionToken, _, err := db.CreateSession(ctx, admin.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave", nil)
+	request.AddCookie(&http.Cookie{Name: "test_session", Value: sessionToken})
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("leave status = %d %s", recorder.Code, recorder.Body.String())
+	}
+	var found bool
+	for _, line := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+		var entry map[string]any
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Fatalf("decode log line %q: %v", string(line), err)
+		}
+		if entry["msg"] == "http request" {
+			found = true
+			if entry["status"] != float64(http.StatusNoContent) || entry["user_id"] != float64(admin.ID) {
+				t.Fatalf("http request log = %+v, want status=204 user_id=%d", entry, admin.ID)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing http request log in %s", buf.String())
 	}
 }

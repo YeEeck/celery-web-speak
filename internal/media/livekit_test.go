@@ -1,9 +1,12 @@
 package media
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -511,5 +514,57 @@ func TestRemoveParticipantFromGuildDoesNotTouchAnotherGuildTarget(t *testing.T) 
 	}
 	if _, exists := service.rooms[8][12]; !exists {
 		t.Fatal("other guild room participant was removed")
+	}
+}
+
+func TestRemoveParticipantLogsStructuredDetails(t *testing.T) {
+	var buf bytes.Buffer
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	service.SetLogger(slog.New(slog.NewJSONHandler(&buf, nil)))
+	fake := &scriptedRoomService{}
+	service.room = fake
+	generation := uint64(time.Now().UnixNano())
+	roomName := GuildRoomName(3, 7)
+	service.channelGuilds = map[int64]int64{7: 3}
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: generation, ExpiresAt: time.Now().Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+
+	if err := service.RemoveParticipantFromChannel(context.Background(), 12, 3, 7); err != nil {
+		t.Fatalf("remove participant: %v", err)
+	}
+	var entry map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("decode log entry %q: %v", buf.String(), err)
+	}
+	if entry["reason"] != "moderator_disconnect" || entry["room"] != roomName || entry["identity"] != Identity(12) {
+		t.Fatalf("unexpected log entry: %+v", entry)
+	}
+	if entry["target_channel"] != float64(7) || entry["target_generation"] != float64(generation) || entry["participant_generation"] != float64(generation) {
+		t.Fatalf("unexpected generation/channel fields: %+v", entry)
+	}
+
+	buf.Reset()
+	fake.removeErr = errors.New("boom")
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: generation, ExpiresAt: time.Now().Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: generation},
+	}
+	if err := service.RemoveParticipant(context.Background(), 12); err == nil {
+		t.Fatal("expected removal error")
+	}
+	entry = nil
+	if err := json.Unmarshal(buf.Bytes(), &entry); err != nil {
+		t.Fatalf("decode warn log entry %q: %v", buf.String(), err)
+	}
+	if entry["level"] != "WARN" || entry["reason"] != "admin_remove" || entry["error"] != "boom" {
+		t.Fatalf("unexpected warn log entry: %+v", entry)
 	}
 }
