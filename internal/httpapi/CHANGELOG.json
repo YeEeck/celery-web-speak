@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.5.9",
+    "date": "2026-12-31",
+    "changes": [
+      "fix: 修复语音频道异常被移出（PARTICIPANT_REMOVED）——退出语音与 pagehide 离开信标绑定会话 generation 防止多端/旧会话误踢，修复同房间过期或零代际 webhook 与 Refresh 对账器在同房间新令牌未连上或解锁竞态下的误踢",
+      "feat: 为 LiveKit 移除参与者调用与 HTTP 请求补齐结构化日志（记录原因、房间、代际、状态码与用户编号）",
+      "ci: 正式 Tag 自动创建 GitHub Release 并附带离线镜像包，同步补充离线部署说明"
+    ]
+  },
+  {
     "version": "0.5.8",
     "date": "2026-12-21",
     "changes": [
