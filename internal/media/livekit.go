@@ -761,7 +761,26 @@ func (s *Service) ApplyWebhook(ctx context.Context, event *livekit.WebhookEvent)
 		if !ok {
 			return false
 		}
+		s.mu.Lock()
+		now := s.now()
+		previous := s.targets[participant.UserID]
+		stored, inSameRoom := s.rooms[channelID][participant.UserID]
+		sameRoomTargetActive := previous.valid(now) && previous.ChannelID > 0 && previous.roomName() == roomName
 		if participant.Generation == 0 {
+			if sameRoomTargetActive || (inSameRoom && stored.Generation > 0) {
+				s.mu.Unlock()
+				if s.logger != nil {
+					s.logger.Warn("ignored zero-generation participant_joined for active room",
+						"room", roomName,
+						"identity", participant.Identity,
+						"target_channel", previous.ChannelID,
+						"target_generation", previous.Generation,
+						"stored_generation", stored.Generation,
+					)
+				}
+				return false
+			}
+			s.mu.Unlock()
 			_ = s.removeParticipant(ctx, participantRemoval{
 				reason:        "webhook_missing_generation",
 				room:          roomName,
@@ -771,9 +790,20 @@ func (s *Service) ApplyWebhook(ctx context.Context, event *livekit.WebhookEvent)
 			})
 			return false
 		}
-		s.mu.Lock()
-		previous := s.targets[participant.UserID]
-		if previous.valid(s.now()) && !previous.accepts(roomName, channelID, participant.Generation) {
+		if previous.valid(now) && !previous.accepts(roomName, channelID, participant.Generation) {
+			if sameRoomTargetActive {
+				s.mu.Unlock()
+				if s.logger != nil {
+					s.logger.Info("ignored stale same-room participant_joined webhook",
+						"room", roomName,
+						"identity", participant.Identity,
+						"target_channel", previous.ChannelID,
+						"target_generation", previous.Generation,
+						"participant_generation", participant.Generation,
+					)
+				}
+				return false
+			}
 			s.mu.Unlock()
 			_ = s.removeParticipant(ctx, participantRemoval{
 				reason:                "webhook_stale_join",

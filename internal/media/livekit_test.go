@@ -568,3 +568,70 @@ func TestRemoveParticipantLogsStructuredDetails(t *testing.T) {
 		t.Fatalf("unexpected warn log entry: %+v", entry)
 	}
 }
+
+func TestApplyWebhookIgnoresStaleSameRoomJoinWithoutKicking(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	now := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	fake := &scriptedRoomService{}
+	service.room = fake
+	roomName := GuildRoomName(3, 7)
+	newGen := uint64(now.UnixNano())
+	oldGen := newGen - 1
+	service.channelGuilds = map[int64]int64{7: 3}
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: newGen, ExpiresAt: now.Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: newGen},
+	}
+
+	if service.ApplyWebhook(context.Background(), participantEvent(webhook.EventParticipantJoined, 7, 12, oldGen)) {
+		t.Fatal("stale same-room join changed snapshot")
+	}
+	if len(fake.removals) != 0 {
+		t.Fatalf("stale same-room join kicked active room: %+v", fake.removals)
+	}
+	if service.rooms[7][12].Generation != newGen {
+		t.Fatalf("active participant generation changed: %+v", service.rooms[7][12])
+	}
+
+	if service.ApplyWebhook(context.Background(), participantEvent(webhook.EventParticipantJoined, 7, 12, 0)) {
+		t.Fatal("zero-generation same-room join changed snapshot")
+	}
+	if len(fake.removals) != 0 {
+		t.Fatalf("zero-generation same-room join kicked active room: %+v", fake.removals)
+	}
+
+	// Cross-room stale join must still be kicked.
+	if service.ApplyWebhook(context.Background(), participantEvent(webhook.EventParticipantJoined, 8, 12, oldGen)) {
+		t.Fatal("stale cross-room join changed snapshot")
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != GuildRoomName(3, 8) {
+		t.Fatalf("stale cross-room join removals = %+v, want room %s", fake.removals, GuildRoomName(3, 8))
+	}
+
+	// Zero-generation join in another room must still be kicked.
+	fake.removals = nil
+	if service.ApplyWebhook(context.Background(), participantEvent(webhook.EventParticipantJoined, 8, 12, 0)) {
+		t.Fatal("zero-generation cross-room join changed snapshot")
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != GuildRoomName(3, 8) {
+		t.Fatalf("zero-generation cross-room join removals = %+v, want room %s", fake.removals, GuildRoomName(3, 8))
+	}
+
+	// Zero-generation join when target is a revocation tombstone must still be kicked.
+	fake.removals = nil
+	delete(service.rooms[7], 12)
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 0, RoomName: roomName,
+		Generation: newGen, ExpiresAt: now.Add(revocationGraceTTL),
+	}
+	if service.ApplyWebhook(context.Background(), participantEvent(webhook.EventParticipantJoined, 7, 12, 0)) {
+		t.Fatal("zero-generation revoked join changed snapshot")
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != roomName {
+		t.Fatalf("zero-generation revoked join removals = %+v, want room %s", fake.removals, roomName)
+	}
+}
