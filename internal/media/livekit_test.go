@@ -64,6 +64,9 @@ func TestVoiceTokenAllowsMicrophoneAndBackgroundAudio(t *testing.T) {
 	if claims.Attributes[DeafenedAttribute] != "true" {
 		t.Fatalf("deafened attribute = %q", claims.Attributes[DeafenedAttribute])
 	}
+	if credentials.Generation == "" || credentials.Generation != claims.Attributes[VoiceGenerationAttribute] {
+		t.Fatalf("credentials.Generation = %q, token claim = %q", credentials.Generation, claims.Attributes[VoiceGenerationAttribute])
+	}
 }
 
 func TestVoiceParticipantPermissionTracksServerMute(t *testing.T) {
@@ -633,5 +636,58 @@ func TestApplyWebhookIgnoresStaleSameRoomJoinWithoutKicking(t *testing.T) {
 	}
 	if len(fake.removals) != 1 || fake.removals[0].Room != roomName {
 		t.Fatalf("zero-generation revoked join removals = %+v, want room %s", fake.removals, roomName)
+	}
+}
+
+func TestRemoveParticipantFromGuildWithGenerationProtectsNewerSession(t *testing.T) {
+	service := New("http://127.0.0.1:1", "ws://127.0.0.1:7880", "key", "secret")
+	now := time.Date(2026, time.July, 21, 3, 0, 0, 0, time.UTC)
+	service.now = func() time.Time { return now }
+	fake := &scriptedRoomService{}
+	service.room = fake
+	roomName := GuildRoomName(3, 7)
+	oldGen := uint64(now.UnixNano())
+	newGen := oldGen + 10
+	service.channelGuilds = map[int64]int64{7: 3}
+	service.targets[12] = voiceTarget{
+		GuildID: 3, ChannelID: 7, RoomName: roomName,
+		Generation: newGen, ExpiresAt: now.Add(voiceTokenTTL),
+	}
+	service.rooms[7] = map[int64]VoiceParticipant{
+		12: {UserID: 12, Identity: Identity(12), Generation: newGen},
+	}
+
+	removed, err := service.RemoveParticipantFromGuildWithGeneration(context.Background(), 12, 3, oldGen)
+	if err != nil || removed {
+		t.Fatalf("stale leave = removed %t, err %v; want false, nil", removed, err)
+	}
+	if len(fake.removals) != 0 {
+		t.Fatalf("stale leave kicked newer session: %+v", fake.removals)
+	}
+	if target := service.targets[12]; target.Generation != newGen || target.ChannelID != 7 {
+		t.Fatalf("stale leave mutated target: %+v", target)
+	}
+
+	// Even when s.rooms still holds oldGen (newGen webhook not arrived yet), do not kick the same room.
+	service.rooms[7][12] = VoiceParticipant{UserID: 12, Identity: Identity(12), Generation: oldGen}
+	removed, err = service.RemoveParticipantFromGuildWithGeneration(context.Background(), 12, 3, oldGen)
+	if err != nil || removed {
+		t.Fatalf("stale leave with lagged snapshot = removed %t, err %v; want false, nil", removed, err)
+	}
+	if len(fake.removals) != 0 {
+		t.Fatalf("stale leave with lagged snapshot kicked same room: %+v", fake.removals)
+	}
+
+	// Matching generation removes and writes tombstone.
+	service.rooms[7][12] = VoiceParticipant{UserID: 12, Identity: Identity(12), Generation: newGen}
+	removed, err = service.RemoveParticipantFromGuildWithGeneration(context.Background(), 12, 3, newGen)
+	if err != nil || !removed {
+		t.Fatalf("matching leave = removed %t, err %v; want true, nil", removed, err)
+	}
+	if len(fake.removals) != 1 || fake.removals[0].Room != roomName {
+		t.Fatalf("matching leave removals = %+v, want room %s", fake.removals, roomName)
+	}
+	if target := service.targets[12]; target.ChannelID != 0 || target.Generation != newGen {
+		t.Fatalf("matching leave tombstone = %+v", target)
 	}
 }

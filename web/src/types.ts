@@ -198,6 +198,7 @@ export interface VoiceCredentials {
   token: string
 	roomName: string
 	channelId: number
+	generation?: string
 }
 
 export interface ChangelogEntry {

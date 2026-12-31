@@ -70,10 +70,11 @@ type Service struct {
 }
 
 type JoinCredentials struct {
-	URL       string `json:"url"`
-	Token     string `json:"token"`
-	RoomName  string `json:"roomName"`
-	ChannelID int64  `json:"channelId"`
+	URL        string `json:"url"`
+	Token      string `json:"token"`
+	RoomName   string `json:"roomName"`
+	ChannelID  int64  `json:"channelId"`
+	Generation string `json:"generation,omitempty"`
 }
 
 type VoiceParticipant struct {
@@ -238,7 +239,13 @@ func (s *Service) joinCredentials(ctx context.Context, user store.User, guildID,
 		s.mu.Unlock()
 		return JoinCredentials{}, fmt.Errorf("create livekit token: %w", err)
 	}
-	return JoinCredentials{URL: s.publicURL, Token: token, RoomName: roomName, ChannelID: channelID}, nil
+	return JoinCredentials{
+		URL:        s.publicURL,
+		Token:      token,
+		RoomName:   roomName,
+		ChannelID:  channelID,
+		Generation: strconv.FormatUint(generation, 10),
+	}, nil
 }
 
 func (s *Service) SetGuildCanPublish(ctx context.Context, userID, guildID int64, canPublish bool) error {
@@ -341,7 +348,7 @@ func (s *Service) targetGuildLocked(target voiceTarget) int64 {
 // every LiveKit room that must be asked to drop the identity. A revocation
 // tombstone outlives the original token so stale participants cannot return
 // through a later Refresh or participant_joined webhook.
-func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool, now time.Time) map[string]struct{} {
+func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool, expectedGeneration uint64, now time.Time) (map[string]struct{}, bool) {
 	target, hasTarget := s.targets[userID]
 	roomNames := make(map[string]struct{})
 	targetGuildID := int64(0)
@@ -350,6 +357,7 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 		targetGuildID = s.targetGuildLocked(target)
 		targetRoomName = target.roomName()
 	}
+	sameRoomNewerTarget := expectedGeneration > 0 && hasTarget && target.valid(now) && target.ChannelID > 0 && target.Generation != expectedGeneration && targetRoomName != ""
 
 	changed := false
 	removedRoom := false
@@ -365,11 +373,17 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 		if !allGuilds && roomGuildID != guildID {
 			continue
 		}
+		if expectedGeneration > 0 && participant.Generation != expectedGeneration {
+			continue
+		}
 		roomName := ""
 		if roomGuildID > 0 {
 			roomName = GuildRoomName(roomGuildID, channelID)
 		} else if hasTarget && target.ChannelID == channelID {
 			roomName = targetRoomName
+		}
+		if sameRoomNewerTarget && roomName == targetRoomName {
+			continue
 		}
 		if roomName != "" {
 			roomNames[roomName] = struct{}{}
@@ -390,7 +404,8 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 
 	if hasTarget {
 		belongs := allGuilds || (targetGuildID > 0 && targetGuildID == guildID)
-		if belongs && (target.ChannelID > 0 || (target.ChannelID == 0 && removedRoom)) {
+		generationMatches := expectedGeneration == 0 || target.Generation == expectedGeneration
+		if belongs && generationMatches && (target.ChannelID > 0 || (target.ChannelID == 0 && removedRoom)) {
 			if targetRoomName != "" {
 				roomNames[targetRoomName] = struct{}{}
 			}
@@ -421,7 +436,7 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 	if changed {
 		s.revision++
 	}
-	return roomNames
+	return roomNames, changed
 }
 
 func (s *Service) removeParticipantFromRooms(ctx context.Context, reason string, userID int64, roomNames map[string]struct{}, targetChannel int64, targetGeneration, participantGeneration uint64) error {
@@ -444,7 +459,7 @@ func (s *Service) removeParticipantFromRooms(ctx context.Context, reason string,
 func (s *Service) RemoveParticipant(ctx context.Context, userID int64) error {
 	s.mu.Lock()
 	previous := s.targets[userID]
-	roomNames := s.removeParticipantLocked(userID, 0, true, s.now())
+	roomNames, _ := s.removeParticipantLocked(userID, 0, true, 0, s.now())
 	revoked := s.targets[userID]
 	s.mu.Unlock()
 	return s.removeParticipantFromRooms(ctx, "admin_remove", userID, roomNames, previous.ChannelID, revoked.Generation, previous.Generation)
@@ -454,12 +469,33 @@ func (s *Service) RemoveParticipant(ctx context.Context, userID int64) error {
 // when that connection belongs to the specified guild. A connection in a
 // different guild must remain active.
 func (s *Service) RemoveParticipantFromGuild(ctx context.Context, userID, guildID int64) error {
+	_, err := s.RemoveParticipantFromGuildWithGeneration(ctx, userID, guildID, 0)
+	return err
+}
+
+// RemoveParticipantFromGuildWithGeneration revokes a user's voice connection
+// in the specified guild. When generation > 0, it only acts if the active
+// target or room participant matches that generation, so a stale leave or
+// pagehide beacon from another client cannot kick a newer session.
+func (s *Service) RemoveParticipantFromGuildWithGeneration(ctx context.Context, userID, guildID int64, generation uint64) (bool, error) {
 	s.mu.Lock()
 	previous := s.targets[userID]
-	roomNames := s.removeParticipantLocked(userID, guildID, false, s.now())
+	roomNames, changed := s.removeParticipantLocked(userID, guildID, false, generation, s.now())
 	revoked := s.targets[userID]
 	s.mu.Unlock()
-	return s.removeParticipantFromRooms(ctx, "leave", userID, roomNames, previous.ChannelID, revoked.Generation, previous.Generation)
+	if len(roomNames) == 0 && !changed {
+		if s.logger != nil && generation > 0 {
+			s.logger.Info("ignored stale guild voice leave",
+				"guild_id", guildID,
+				"user_id", userID,
+				"leave_generation", generation,
+				"target_channel", previous.ChannelID,
+				"target_generation", previous.Generation,
+			)
+		}
+		return false, nil
+	}
+	return true, s.removeParticipantFromRooms(ctx, "leave", userID, roomNames, previous.ChannelID, revoked.Generation, previous.Generation)
 }
 
 // RemoveParticipantFromChannel removes only the connection represented by
