@@ -168,7 +168,10 @@ export const useVoiceStore = defineStore('voice', () => {
       method: 'POST',
       body: JSON.stringify({ deafened }),
     }),
-    postVoiceLeave: (guildId) => request<void>(`/api/guilds/${guildId}/voice/leave`, { method: 'POST' }),
+    postVoiceLeave: (guildId, generation) => request<void>(
+      `/api/guilds/${guildId}/voice/leave${generation ? `?generation=${encodeURIComponent(generation)}` : ''}`,
+      { method: 'POST' },
+    ),
     createRoom: (options) => markRaw(new Room(options)),
     createVoiceAudioContexts: () => {
       const pair = createVoiceAudioContextPair()

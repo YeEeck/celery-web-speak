@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -279,5 +280,107 @@ func TestGuildVoiceLeaveContinuesAfterRequestContextCancellation(t *testing.T) {
 	item := waitForGuildEvent(t, connection, guildID, "voice_rooms")
 	if _, ok := item.Data.([]any); !ok {
 		t.Fatalf("voice_rooms data = %#v, want array", item.Data)
+	}
+}
+
+func TestHTTPRequestLogsIncludeStatusAndUserID(t *testing.T) {
+	_, liveKit := newFakeLiveKitServer(t)
+	db, admin, server := newVoiceHTTPTestServer(t, liveKit.URL)
+	var buf bytes.Buffer
+	server.logger = slog.New(slog.NewJSONHandler(&buf, nil))
+	ctx := context.Background()
+	guildID, err := db.DefaultGuildID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionToken, _, err := db.CreateSession(ctx, admin.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave", nil)
+	request.AddCookie(&http.Cookie{Name: "test_session", Value: sessionToken})
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("leave status = %d %s", recorder.Code, recorder.Body.String())
+	}
+	var found bool
+	for _, line := range bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n")) {
+		var entry map[string]any
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Fatalf("decode log line %q: %v", string(line), err)
+		}
+		if entry["msg"] == "http request" {
+			found = true
+			if entry["status"] != float64(http.StatusNoContent) || entry["user_id"] != float64(admin.ID) {
+				t.Fatalf("http request log = %+v, want status=204 user_id=%d", entry, admin.ID)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing http request log in %s", buf.String())
+	}
+}
+
+func TestGuildVoiceLeaveGenerationGuard(t *testing.T) {
+	fake, liveKit := newFakeLiveKitServer(t)
+	db, admin, server := newVoiceHTTPTestServer(t, liveKit.URL)
+	ctx := context.Background()
+	guildID, err := db.DefaultGuildID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedJoinedVoiceParticipant(t, server, guildID, 7, admin)
+	sessionToken, _, err := db.CreateSession(ctx, admin.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Query param with stale generation must be ignored with 204.
+	request := httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave?generation=1", nil)
+	request.AddCookie(&http.Cookie{Name: "test_session", Value: sessionToken})
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("stale query leave status = %d %s", recorder.Code, recorder.Body.String())
+	}
+
+	// Query param with unknown ContentLength (-1, e.g. chunked empty body) must succeed.
+	request = httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave?generation=1", nil)
+	request.ContentLength = -1
+	request.AddCookie(&http.Cookie{Name: "test_session", Value: sessionToken})
+	recorder = httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("chunked empty body query leave status = %d %s", recorder.Code, recorder.Body.String())
+	}
+
+	// JSON body with stale generation must be ignored with 204.
+	request = httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave", bytes.NewBufferString(`{"generation":"1"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: "test_session", Value: sessionToken})
+	recorder = httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("stale json leave status = %d %s", recorder.Code, recorder.Body.String())
+	}
+
+	fake.mu.Lock()
+	removals := len(fake.removals)
+	fake.mu.Unlock()
+	if removals != 0 {
+		t.Fatalf("stale leave triggered %d LiveKit removals", removals)
+	}
+	if rooms := server.media.VoiceRooms(); len(rooms) != 1 || len(rooms[0].Participants) != 1 {
+		t.Fatalf("active participant lost after stale leave: %+v", rooms)
+	}
+
+	// Invalid generation is rejected with 400.
+	request = httptest.NewRequest(http.MethodPost, "/api/guilds/"+formatID(guildID)+"/voice/leave?generation=abc", nil)
+	request.AddCookie(&http.Cookie{Name: "test_session", Value: sessionToken})
+	recorder = httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("invalid generation status = %d %s, want 400", recorder.Code, recorder.Body.String())
 	}
 }

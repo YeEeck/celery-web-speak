@@ -548,7 +548,14 @@ func (s *Service) RemoveCallParticipant(ctx context.Context, callID, userID int6
 	roomName := CallRoomName(callID)
 	s.mu.RUnlock()
 
-	if _, err := s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: Identity(userID)}); err != nil {
+	if err := s.removeParticipant(ctx, participantRemoval{
+		reason:                "call_hangup",
+		room:                  roomName,
+		identity:              Identity(userID),
+		userID:                userID,
+		targetGeneration:      target.Generation,
+		participantGeneration: participant.Generation,
+	}); err != nil {
 		return err
 	}
 
@@ -789,7 +796,11 @@ func (s *Service) executeCallObservationEffects(ctx context.Context, effects []c
 				s.callSignaler.EmitCallSignal(effect.targetUserID, effect.signal)
 			}
 		case callEffectRemoveParticipant:
-			_, _ = s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: effect.roomName, Identity: effect.identity})
+			_ = s.removeParticipant(ctx, participantRemoval{
+				reason:   "call_effect_remove",
+				room:     effect.roomName,
+				identity: effect.identity,
+			})
 		}
 	}
 }
@@ -802,7 +813,13 @@ func (s *Service) observeCallParticipantJoined(ctx context.Context, callID int64
 	current, exists := s.calls[callID]
 	if !exists {
 		s.mu.Unlock()
-		_, _ = s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: participant.Identity})
+		_ = s.removeParticipant(ctx, participantRemoval{
+			reason:                "call_orphan_room",
+			room:                  roomName,
+			identity:              participant.Identity,
+			userID:                participant.UserID,
+			participantGeneration: participant.Generation,
+		})
 		return false
 	}
 	observed := make(map[int64]VoiceParticipant, len(current.Participants)+1)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yeck/celery-web-speak/internal/media"
@@ -680,6 +681,7 @@ func (s *Server) handleGuildVoiceToken(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "create guild voice token", err)
 		return
 	}
+	s.logger.Info("issued guild voice token", "guild_id", guildMembership(r).GuildID, "channel_id", channelID, "user_id", currentUser(r).ID, "room", credentials.RoomName, "generation", credentials.Generation)
 	writeJSON(w, http.StatusOK, credentials)
 }
 
@@ -745,6 +747,7 @@ func (s *Server) handleGuildVoiceParticipantDisconnect(w http.ResponseWriter, r 
 	recordCtx, recordCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	recordErr := s.store.RecordGuildVoiceDisconnect(recordCtx, guildID, currentUser(r).ID, targetID, channelID)
 	recordCancel()
+	s.logger.Info("moderator disconnected guild voice participant", "guild_id", guildID, "channel_id", channelID, "actor_user_id", currentUser(r).ID, "target_user_id", targetID)
 	s.hub.SendUser(targetID, "voice_disconnected_by_moderator", map[string]int64{"guildId": guildID, "channelId": channelID})
 	broadcastCtx, broadcastCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	s.broadcastVoiceRooms(broadcastCtx, guildID)
@@ -759,11 +762,36 @@ func (s *Server) handleGuildVoiceParticipantDisconnect(w http.ResponseWriter, r 
 func (s *Server) handleGuildVoiceLeave(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	guildID := guildMembership(r).GuildID
+	rawGeneration := strings.TrimSpace(r.URL.Query().Get("generation"))
+	if rawGeneration == "" && r.ContentLength != 0 {
+		var input struct {
+			Generation string `json:"generation"`
+		}
+		if !decodeJSON(w, r, &input) {
+			return
+		}
+		rawGeneration = strings.TrimSpace(input.Generation)
+	}
+	var generation uint64
+	if rawGeneration != "" {
+		parsed, err := strconv.ParseUint(rawGeneration, 10, 64)
+		if err != nil || parsed == 0 {
+			writeError(w, http.StatusBadRequest, "invalid_generation", "语音会话标识无效")
+			return
+		}
+		generation = parsed
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
-	err := s.media.RemoveParticipantFromGuild(ctx, user.ID, guildID)
+	removed, err := s.media.RemoveParticipantFromGuildWithGeneration(ctx, user.ID, guildID, generation)
 	cancel()
 	if err != nil {
-		s.logger.Warn("remove guild voice participant on leave", "guild_id", guildID, "user_id", user.ID, "error", err)
+		s.logger.Warn("remove guild voice participant on leave", "guild_id", guildID, "user_id", user.ID, "generation", generation, "error", err)
+	} else if generation > 0 && !removed {
+		s.logger.Info("ignored stale guild voice leave", "guild_id", guildID, "user_id", user.ID, "generation", generation)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	} else {
+		s.logger.Info("handled guild voice leave", "guild_id", guildID, "user_id", user.ID, "generation", generation)
 	}
 	broadcastCtx, broadcastCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	s.broadcastVoiceRooms(broadcastCtx, guildID)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -62,16 +63,18 @@ type Service struct {
 	now            func() time.Time
 	schedule       func(time.Duration, func())
 	callSignaler   CallSignaler
+	logger         *slog.Logger
 	voiceTime      VoiceTimeAccumulator
 	voiceTimeMu    sync.Mutex
 	lastVoiceFlush time.Time
 }
 
 type JoinCredentials struct {
-	URL       string `json:"url"`
-	Token     string `json:"token"`
-	RoomName  string `json:"roomName"`
-	ChannelID int64  `json:"channelId"`
+	URL        string `json:"url"`
+	Token      string `json:"token"`
+	RoomName   string `json:"roomName"`
+	ChannelID  int64  `json:"channelId"`
+	Generation string `json:"generation,omitempty"`
 }
 
 type VoiceParticipant struct {
@@ -105,6 +108,43 @@ func New(url, publicURL, apiKey, apiSecret string) *Service {
 			time.AfterFunc(delay, fn)
 		},
 	}
+}
+
+func (s *Service) SetLogger(logger *slog.Logger) {
+	s.logger = logger
+}
+
+type participantRemoval struct {
+	reason                string
+	room                  string
+	identity              string
+	userID                int64
+	targetChannel         int64
+	targetGeneration      uint64
+	participantGeneration uint64
+}
+
+func (s *Service) removeParticipant(ctx context.Context, req participantRemoval) error {
+	_, err := s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{
+		Room:     req.room,
+		Identity: req.identity,
+	})
+	if s.logger != nil {
+		attrs := []any{
+			"reason", req.reason,
+			"room", req.room,
+			"identity", req.identity,
+			"target_channel", req.targetChannel,
+			"target_generation", req.targetGeneration,
+			"participant_generation", req.participantGeneration,
+		}
+		if err != nil {
+			s.logger.Warn("remove livekit participant failed", append(attrs, "error", err)...)
+		} else {
+			s.logger.Info("removed livekit participant", attrs...)
+		}
+	}
+	return err
 }
 
 func Identity(userID int64) string { return "user-" + strconv.FormatInt(userID, 10) }
@@ -142,7 +182,15 @@ func (s *Service) joinCredentials(ctx context.Context, user store.User, guildID,
 	s.revision++
 	s.mu.Unlock()
 	if previous.ChannelID > 0 && previous.roomName() != roomName {
-		_, _ = s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: previous.roomName(), Identity: Identity(user.ID)})
+		_ = s.removeParticipant(ctx, participantRemoval{
+			reason:                "join_switch_room",
+			room:                  previous.roomName(),
+			identity:              Identity(user.ID),
+			userID:                user.ID,
+			targetChannel:         channelID,
+			targetGeneration:      generation,
+			participantGeneration: previous.Generation,
+		})
 	}
 
 	canPublish := !voiceMuted
@@ -191,7 +239,13 @@ func (s *Service) joinCredentials(ctx context.Context, user store.User, guildID,
 		s.mu.Unlock()
 		return JoinCredentials{}, fmt.Errorf("create livekit token: %w", err)
 	}
-	return JoinCredentials{URL: s.publicURL, Token: token, RoomName: roomName, ChannelID: channelID}, nil
+	return JoinCredentials{
+		URL:        s.publicURL,
+		Token:      token,
+		RoomName:   roomName,
+		ChannelID:  channelID,
+		Generation: strconv.FormatUint(generation, 10),
+	}, nil
 }
 
 func (s *Service) SetGuildCanPublish(ctx context.Context, userID, guildID int64, canPublish bool) error {
@@ -294,7 +348,7 @@ func (s *Service) targetGuildLocked(target voiceTarget) int64 {
 // every LiveKit room that must be asked to drop the identity. A revocation
 // tombstone outlives the original token so stale participants cannot return
 // through a later Refresh or participant_joined webhook.
-func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool, now time.Time) map[string]struct{} {
+func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool, expectedGeneration uint64, now time.Time) (map[string]struct{}, bool) {
 	target, hasTarget := s.targets[userID]
 	roomNames := make(map[string]struct{})
 	targetGuildID := int64(0)
@@ -303,6 +357,7 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 		targetGuildID = s.targetGuildLocked(target)
 		targetRoomName = target.roomName()
 	}
+	sameRoomNewerTarget := expectedGeneration > 0 && hasTarget && target.valid(now) && target.ChannelID > 0 && target.Generation != expectedGeneration && targetRoomName != ""
 
 	changed := false
 	removedRoom := false
@@ -318,11 +373,17 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 		if !allGuilds && roomGuildID != guildID {
 			continue
 		}
+		if expectedGeneration > 0 && participant.Generation != expectedGeneration {
+			continue
+		}
 		roomName := ""
 		if roomGuildID > 0 {
 			roomName = GuildRoomName(roomGuildID, channelID)
 		} else if hasTarget && target.ChannelID == channelID {
 			roomName = targetRoomName
+		}
+		if sameRoomNewerTarget && roomName == targetRoomName {
+			continue
 		}
 		if roomName != "" {
 			roomNames[roomName] = struct{}{}
@@ -343,7 +404,8 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 
 	if hasTarget {
 		belongs := allGuilds || (targetGuildID > 0 && targetGuildID == guildID)
-		if belongs && (target.ChannelID > 0 || (target.ChannelID == 0 && removedRoom)) {
+		generationMatches := expectedGeneration == 0 || target.Generation == expectedGeneration
+		if belongs && generationMatches && (target.ChannelID > 0 || (target.ChannelID == 0 && removedRoom)) {
 			if targetRoomName != "" {
 				roomNames[targetRoomName] = struct{}{}
 			}
@@ -374,13 +436,21 @@ func (s *Service) removeParticipantLocked(userID, guildID int64, allGuilds bool,
 	if changed {
 		s.revision++
 	}
-	return roomNames
+	return roomNames, changed
 }
 
-func (s *Service) removeParticipantFromRooms(ctx context.Context, userID int64, roomNames map[string]struct{}) error {
+func (s *Service) removeParticipantFromRooms(ctx context.Context, reason string, userID int64, roomNames map[string]struct{}, targetChannel int64, targetGeneration, participantGeneration uint64) error {
 	var result error
 	for roomName := range roomNames {
-		_, err := s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: Identity(userID)})
+		err := s.removeParticipant(ctx, participantRemoval{
+			reason:                reason,
+			room:                  roomName,
+			identity:              Identity(userID),
+			userID:                userID,
+			targetChannel:         targetChannel,
+			targetGeneration:      targetGeneration,
+			participantGeneration: participantGeneration,
+		})
 		result = errors.Join(result, err)
 	}
 	return result
@@ -388,19 +458,48 @@ func (s *Service) removeParticipantFromRooms(ctx context.Context, userID int64, 
 
 func (s *Service) RemoveParticipant(ctx context.Context, userID int64) error {
 	s.mu.Lock()
-	roomNames := s.removeParticipantLocked(userID, 0, true, s.now())
+	previous := s.targets[userID]
+	roomNames, _ := s.removeParticipantLocked(userID, 0, true, 0, s.now())
+	revoked := s.targets[userID]
 	s.mu.Unlock()
-	return s.removeParticipantFromRooms(ctx, userID, roomNames)
+	return s.removeParticipantFromRooms(ctx, "admin_remove", userID, roomNames, previous.ChannelID, revoked.Generation, previous.Generation)
 }
 
 // RemoveParticipantFromGuild revokes a user's current voice connection only
 // when that connection belongs to the specified guild. A connection in a
 // different guild must remain active.
 func (s *Service) RemoveParticipantFromGuild(ctx context.Context, userID, guildID int64) error {
+	_, err := s.removeParticipantFromGuildWithGeneration(ctx, "guild_remove", userID, guildID, 0)
+	return err
+}
+
+// RemoveParticipantFromGuildWithGeneration revokes a user's voice connection
+// in the specified guild. When generation > 0, it only acts if the active
+// target or room participant matches that generation, so a stale leave or
+// pagehide beacon from another client cannot kick a newer session.
+func (s *Service) RemoveParticipantFromGuildWithGeneration(ctx context.Context, userID, guildID int64, generation uint64) (bool, error) {
+	return s.removeParticipantFromGuildWithGeneration(ctx, "leave", userID, guildID, generation)
+}
+
+func (s *Service) removeParticipantFromGuildWithGeneration(ctx context.Context, reason string, userID, guildID int64, generation uint64) (bool, error) {
 	s.mu.Lock()
-	roomNames := s.removeParticipantLocked(userID, guildID, false, s.now())
+	previous := s.targets[userID]
+	roomNames, changed := s.removeParticipantLocked(userID, guildID, false, generation, s.now())
+	revoked := s.targets[userID]
 	s.mu.Unlock()
-	return s.removeParticipantFromRooms(ctx, userID, roomNames)
+	if len(roomNames) == 0 && !changed {
+		if s.logger != nil && generation > 0 {
+			s.logger.Info("ignored stale guild voice leave",
+				"guild_id", guildID,
+				"user_id", userID,
+				"leave_generation", generation,
+				"target_channel", previous.ChannelID,
+				"target_generation", previous.Generation,
+			)
+		}
+		return false, nil
+	}
+	return true, s.removeParticipantFromRooms(ctx, reason, userID, roomNames, previous.ChannelID, revoked.Generation, previous.Generation)
 }
 
 // RemoveParticipantFromChannel removes only the connection represented by
@@ -418,7 +517,15 @@ func (s *Service) RemoveParticipantFromChannel(ctx context.Context, userID, guil
 	generation := target.Generation
 	s.mu.RUnlock()
 
-	if _, err := s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: Identity(userID)}); err != nil {
+	if err := s.removeParticipant(ctx, participantRemoval{
+		reason:                "moderator_disconnect",
+		room:                  roomName,
+		identity:              Identity(userID),
+		userID:                userID,
+		targetChannel:         channelID,
+		targetGeneration:      generation,
+		participantGeneration: participant.Generation,
+	}); err != nil {
 		return err
 	}
 
@@ -514,7 +621,7 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 		// them against the observed room members instead of only repopulating.
 		calls[callID] = cloneCall(c)
 	}
-	removals := make([]livekit.RoomParticipantIdentity, 0)
+	removals := make([]participantRemoval, 0)
 	callEffects := make([]callObservationEffect, 0)
 	seenCallRooms := make(map[int64]struct{})
 	for _, roomInfo := range response.Rooms {
@@ -557,7 +664,11 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 					return false, listErr
 				}
 				for _, info := range participants.Participants {
-					removals = append(removals, livekit.RoomParticipantIdentity{Room: roomInfo.Name, Identity: info.Identity})
+					removals = append(removals, participantRemoval{
+						reason:   "refresh_legacy_room",
+						room:     roomInfo.Name,
+						identity: info.Identity,
+					})
 				}
 			}
 			continue
@@ -572,22 +683,67 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 				continue
 			}
 			if participant.Generation == 0 {
-				removals = append(removals, livekit.RoomParticipantIdentity{Room: roomInfo.Name, Identity: participant.Identity})
+				removals = append(removals, participantRemoval{
+					reason:        "refresh_missing_generation",
+					room:          roomInfo.Name,
+					identity:      participant.Identity,
+					userID:        participant.UserID,
+					targetChannel: channelID,
+				})
 				continue
 			}
 			if target, exists := issuedTargets[participant.UserID]; exists && target.valid(now) && !target.accepts(roomInfo.Name, channelID, participant.Generation) {
-				removals = append(removals, livekit.RoomParticipantIdentity{Room: roomInfo.Name, Identity: participant.Identity})
-				continue
+				if target.ChannelID == channelID && target.roomName() == roomInfo.Name {
+					// Same-room token renewal/retry: LiveKit handles eviction via
+					// DUPLICATE_IDENTITY if the newer token actually connects. Avoid
+					// kicking an active session when the newer token never connected.
+					if s.logger != nil {
+						s.logger.Info("kept active same-room participant despite newer target",
+							"room", roomInfo.Name,
+							"identity", participant.Identity,
+							"target_channel", target.ChannelID,
+							"target_generation", target.Generation,
+							"participant_generation", participant.Generation,
+						)
+					}
+				} else {
+					removals = append(removals, participantRemoval{
+						reason:                "refresh_target_mismatch",
+						room:                  roomInfo.Name,
+						identity:              participant.Identity,
+						userID:                participant.UserID,
+						targetChannel:         target.ChannelID,
+						targetGeneration:      target.Generation,
+						participantGeneration: participant.Generation,
+					})
+					continue
+				}
 			}
 			previousChannel := participantChannel(rooms, participant.UserID)
 			if previousChannel > 0 {
 				previous := rooms[previousChannel][participant.UserID]
 				if !newerParticipant(participant, previous) {
-					removals = append(removals, livekit.RoomParticipantIdentity{Room: roomInfo.Name, Identity: participant.Identity})
+					removals = append(removals, participantRemoval{
+						reason:                "refresh_duplicate_room",
+						room:                  roomInfo.Name,
+						identity:              participant.Identity,
+						userID:                participant.UserID,
+						targetChannel:         previousChannel,
+						targetGeneration:      previous.Generation,
+						participantGeneration: participant.Generation,
+					})
 					continue
 				}
 				previousTarget := targets[participant.UserID]
-				removals = append(removals, livekit.RoomParticipantIdentity{Room: previousTarget.roomName(), Identity: previous.Identity})
+				removals = append(removals, participantRemoval{
+					reason:                "refresh_duplicate_room",
+					room:                  previousTarget.roomName(),
+					identity:              previous.Identity,
+					userID:                participant.UserID,
+					targetChannel:         channelID,
+					targetGeneration:      participant.Generation,
+					participantGeneration: previous.Generation,
+				})
 				delete(rooms[previousChannel], participant.UserID)
 			}
 			if rooms[channelID] == nil {
@@ -624,8 +780,27 @@ func (s *Service) Refresh(ctx context.Context) (bool, error) {
 	if !applied {
 		return false, nil
 	}
-	for index := range removals {
-		_, _ = s.room.RemoveParticipant(ctx, &removals[index])
+	for _, removal := range removals {
+		if removal.userID > 0 {
+			s.mu.RLock()
+			current := s.targets[removal.userID]
+			checkNow := s.now()
+			s.mu.RUnlock()
+			if current.valid(checkNow) && current.ChannelID > 0 && current.roomName() == removal.room && current.Generation > removal.participantGeneration {
+				if s.logger != nil {
+					s.logger.Info("skipped stale refresh removal",
+						"reason", removal.reason,
+						"room", removal.room,
+						"identity", removal.identity,
+						"target_channel", current.ChannelID,
+						"target_generation", current.Generation,
+						"participant_generation", removal.participantGeneration,
+					)
+				}
+				continue
+			}
+		}
+		_ = s.removeParticipant(ctx, removal)
 	}
 	s.executeCallObservationEffects(ctx, callEffects)
 	return changed, nil
@@ -645,7 +820,11 @@ func (s *Service) ApplyWebhook(ctx context.Context, event *livekit.WebhookEvent)
 	if !ok {
 		if _, legacy := parseLegacyRoomName(roomName); legacy && event.GetEvent() == webhook.EventParticipantJoined {
 			if participant := event.GetParticipant(); participant != nil {
-				_, _ = s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: participant.Identity})
+				_ = s.removeParticipant(ctx, participantRemoval{
+					reason:   "webhook_legacy_room",
+					room:     roomName,
+					identity: participant.Identity,
+				})
 			}
 		}
 		return false
@@ -656,15 +835,59 @@ func (s *Service) ApplyWebhook(ctx context.Context, event *livekit.WebhookEvent)
 		if !ok {
 			return false
 		}
+		s.mu.Lock()
+		now := s.now()
+		previous := s.targets[participant.UserID]
+		stored, inSameRoom := s.rooms[channelID][participant.UserID]
+		sameRoomTargetActive := previous.valid(now) && previous.ChannelID > 0 && previous.roomName() == roomName
 		if participant.Generation == 0 {
-			_, _ = s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: participant.Identity})
+			if sameRoomTargetActive || (inSameRoom && stored.Generation > 0) {
+				s.mu.Unlock()
+				if s.logger != nil {
+					s.logger.Warn("ignored zero-generation participant_joined for active room",
+						"room", roomName,
+						"identity", participant.Identity,
+						"target_channel", previous.ChannelID,
+						"target_generation", previous.Generation,
+						"stored_generation", stored.Generation,
+					)
+				}
+				return false
+			}
+			s.mu.Unlock()
+			_ = s.removeParticipant(ctx, participantRemoval{
+				reason:        "webhook_missing_generation",
+				room:          roomName,
+				identity:      participant.Identity,
+				userID:        participant.UserID,
+				targetChannel: channelID,
+			})
 			return false
 		}
-		s.mu.Lock()
-		previous := s.targets[participant.UserID]
-		if previous.valid(s.now()) && !previous.accepts(roomName, channelID, participant.Generation) {
+		if previous.valid(now) && !previous.accepts(roomName, channelID, participant.Generation) {
+			if sameRoomTargetActive {
+				s.mu.Unlock()
+				if s.logger != nil {
+					s.logger.Info("ignored stale same-room participant_joined webhook",
+						"room", roomName,
+						"identity", participant.Identity,
+						"target_channel", previous.ChannelID,
+						"target_generation", previous.Generation,
+						"participant_generation", participant.Generation,
+					)
+				}
+				return false
+			}
 			s.mu.Unlock()
-			_, _ = s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: roomName, Identity: participant.Identity})
+			_ = s.removeParticipant(ctx, participantRemoval{
+				reason:                "webhook_stale_join",
+				room:                  roomName,
+				identity:              participant.Identity,
+				userID:                participant.UserID,
+				targetChannel:         previous.ChannelID,
+				targetGeneration:      previous.Generation,
+				participantGeneration: participant.Generation,
+			})
 			return false
 		}
 		if s.rooms[channelID] == nil {
@@ -687,7 +910,15 @@ func (s *Service) ApplyWebhook(ctx context.Context, event *livekit.WebhookEvent)
 		s.revision++
 		s.mu.Unlock()
 		if previous.ChannelID > 0 && previous.roomName() != roomName {
-			_, _ = s.room.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: previous.roomName(), Identity: participant.Identity})
+			_ = s.removeParticipant(ctx, participantRemoval{
+				reason:                "webhook_switch_room",
+				room:                  previous.roomName(),
+				identity:              participant.Identity,
+				userID:                participant.UserID,
+				targetChannel:         channelID,
+				targetGeneration:      participant.Generation,
+				participantGeneration: previous.Generation,
+			})
 		}
 		return true
 	case webhook.EventParticipantLeft:

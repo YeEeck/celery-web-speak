@@ -311,6 +311,7 @@ interface Harness {
   roomOptions: Array<Record<string, unknown>>
   voiceTokenCalls: number
   voiceLeaveCalls: number
+  voiceLeaveGenerations: Array<string | null | undefined>
   pendingTokens: Array<{ resolve: (value: VoiceCredentials) => void }>
 }
 
@@ -375,6 +376,7 @@ function makeHarness(): Harness {
     roomOptions,
     voiceTokenCalls: 0,
     voiceLeaveCalls: 0,
+    voiceLeaveGenerations: [],
     removeAllCalls: 0,
     pendingTokens,
     ctx: {} as VoiceSessionContext,
@@ -434,9 +436,12 @@ function makeHarness(): Harness {
         const pending = harness.pendingTokens.shift()!
         return new Promise((resolve) => pending.resolve(resolve))
       }
-      return { url: 'ws://fake', token: 'token', roomName: 'guild-3-channel-7', channelId: 7 }
+      return { url: 'ws://fake', token: 'token', roomName: 'guild-3-channel-7', channelId: 7, generation: '9007199254740993123' }
     },
-    postVoiceLeave: async () => { harness.voiceLeaveCalls += 1 },
+    postVoiceLeave: async (_guildId, generation) => {
+      harness.voiceLeaveCalls += 1
+      harness.voiceLeaveGenerations.push(generation)
+    },
     createRoom: (options) => {
       roomOptions.push(options as unknown as Record<string, unknown>)
       return room as unknown as ReturnType<VoiceSessionContext['createRoom']>
@@ -551,6 +556,7 @@ test('leave disconnects, clears state and notifies the guild', async () => {
   assert.equal(h.session.participantStates.value.length, 0)
   assert.equal(h.session.connectedChannelId.value, null)
   assert.equal(h.voiceLeaveCalls, 1)
+  assert.deepEqual(h.voiceLeaveGenerations, ['9007199254740993123'])
   assert.equal(h.removeAllCalls, 1)
   assert.ok(h.signals.includes('voice-self-left'))
   assert.ok(h.followPlaybackCalls.some((call) => call.deafened === false))
@@ -757,7 +763,7 @@ test('pagehide sends a leave beacon while joined', async () => {
   assert.equal(h.roomOptions[0].disconnectOnPageLeave, true)
   h.pageHideCallbacks[0]()
   assert.equal(h.beacons.length, 1)
-  assert.match(h.beacons[0], /\/guilds\/3\/voice\/leave/)
+  assert.equal(h.beacons[0], '/api/guilds/3/voice/leave?generation=9007199254740993123')
 })
 
 test('android shell keeps page-leave disconnect disabled and skips the leave beacon', async () => {
@@ -773,6 +779,21 @@ test('pagehide stays silent when not joined', async () => {
   const h = makeHarness()
   h.pageHideCallbacks[0]()
   assert.equal(h.beacons.length, 0)
+})
+
+test('pagehide stays silent while connecting before voice token arrives', async () => {
+  const h = makeHarness()
+  let releaseToken!: (value: VoiceCredentials) => void
+  h.ctx.fetchVoiceToken = () => new Promise((resolve) => {
+    releaseToken = resolve
+  })
+  const joinPromise = h.session.join(7)
+  await flushPromises()
+  assert.equal(h.session.status.value, 'connecting')
+  h.pageHideCallbacks[0]()
+  assert.equal(h.beacons.length, 0)
+  releaseToken({ url: 'ws://fake', token: 'token', roomName: 'guild-3-channel-7', channelId: 7, generation: '9007199254740993123' })
+  await joinPromise
 })
 
 test('startAudioIfNeeded skips SDK startAudio while the custom context is running (ADR-0031)', async () => {

@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -23,7 +25,51 @@ import (
 
 type contextKey int
 
-const userContextKey contextKey = iota
+const (
+	userContextKey contextKey = iota
+	requestMetaContextKey
+)
+
+type requestMeta struct {
+	userID int64
+}
+
+type responseStatusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *responseStatusRecorder) WriteHeader(status int) {
+	if r.status == 0 {
+		r.status = status
+	}
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *responseStatusRecorder) Write(p []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(p)
+}
+
+func (r *responseStatusRecorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (r *responseStatusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	hijacker, ok := r.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("response writer does not support hijacking")
+	}
+	return hijacker.Hijack()
+}
+
+func (r *responseStatusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
 
 type Server struct {
 	cfg                   config.Config
@@ -217,6 +263,9 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			}
 			return
 		}
+		if meta, ok := r.Context().Value(requestMetaContextKey).(*requestMeta); ok {
+			meta.userID = user.ID
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey, user)))
 	})
 }
@@ -293,9 +342,24 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
-		next.ServeHTTP(w, r)
+		meta := &requestMeta{}
+		recorder := &responseStatusRecorder{ResponseWriter: w}
+		next.ServeHTTP(recorder, r.WithContext(context.WithValue(r.Context(), requestMetaContextKey, meta)))
 		if !strings.HasPrefix(r.URL.Path, "/api/health") {
-			s.logger.Info("http request", "method", r.Method, "path", r.URL.Path, "duration", time.Since(started))
+			status := recorder.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			attrs := []any{
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", status,
+				"duration", time.Since(started),
+			}
+			if meta.userID > 0 {
+				attrs = append(attrs, "user_id", meta.userID)
+			}
+			s.logger.Info("http request", attrs...)
 		}
 	})
 }

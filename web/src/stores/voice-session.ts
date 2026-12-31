@@ -128,7 +128,7 @@ export interface VoiceSessionContext {
   loadRnnoiseBinary(): Promise<ArrayBuffer | null>
 
   fetchVoiceToken(guildId: number, channelId: number, deafened: boolean): Promise<VoiceCredentials>
-  postVoiceLeave(guildId: number): Promise<void>
+  postVoiceLeave(guildId: number, generation?: string | null): Promise<void>
   createRoom(options: RoomOptions): Room
   createVoiceAudioContexts(): { playback: AudioContext | null, capture: AudioContext | null }
   audioInteractionTarget(): EventTarget
@@ -196,6 +196,7 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
   let voiceAudioContextController: VoiceAudioContextController | null = null
   let participantSoundsReady = false
   let voiceSession = 0
+  let connectedGeneration: string | null = null
   let mutedSpeakingReminderTimer: number | null = null
   let recentEndedSession: EndedVoiceSession | null = null
 
@@ -243,8 +244,9 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
   ctx.subscribePageHide(() => {
     if (ctx.isAndroidShell()) return
     const guildId = connectedGuildId.value
-    if (!joined.value || guildId === null) return
-    ctx.sendBeacon(`/api/guilds/${guildId}/voice/leave`)
+    if (!joined.value || guildId === null || (!room && !connectedGeneration)) return
+    const query = connectedGeneration ? `?generation=${encodeURIComponent(connectedGeneration)}` : ''
+    ctx.sendBeacon(`/api/guilds/${guildId}/voice/leave${query}`)
   })
 
   function showMutedSpeakingReminder() {
@@ -351,6 +353,7 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
       const tokenDeafened = ctx.deafenedPreference()
       const credentials = await ctx.fetchVoiceToken(guildId, channelId, tokenDeafened)
       if (session !== voiceSession) return
+      connectedGeneration = credentials.generation ?? null
       const { playback: playbackContext, capture } = ctx.createVoiceAudioContexts()
       nextCapture = capture
       captureAudioContext = capture
@@ -438,6 +441,7 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
   async function performLeave(options: LeaveOptions) {
     const targetRoom = room
     const guildId = connectedGuildId.value
+    const generation = connectedGeneration
     const wasJoined = targetRoom !== null
     rememberEndedSession()
     clearMutedSpeakingReminder()
@@ -471,7 +475,7 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
       resetLocalState()
       await destroyOwnedAudio(ownedAudio)
       if (wasJoined && guildId !== null && options.notifyGuild !== false) {
-        await settle(() => ctx.postVoiceLeave(guildId))
+        await settle(() => ctx.postVoiceLeave(guildId, generation))
         ctx.requestVoiceRoomsRefresh()
       }
     }
@@ -729,6 +733,7 @@ export function useVoiceSession(ctx: VoiceSessionContext) {
     connectedGuildId.value = null
     connectedGuildName.value = ''
     connectedChannelName.value = ''
+    connectedGeneration = null
     connectedPublishSettings.value = defaultConnectedPublishSettings()
   }
 
