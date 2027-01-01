@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.5.11",
+    "date": "2027-01-01",
+    "changes": [
+      "feat(web): 扩展 Android 壳语音状态详情上报（setVoiceSessionDetails），透传已连接语音频道所属服务器名与连接阶段及语音通话阶段状态副标题，旧版 Android 壳自动降级兼容 setVoiceSessionState、普通浏览器静默跳过",
+      "test(web): 补充语音频道三态、语音通话三态、双会话优先级与旧版壳降级的单元测试"
+    ]
+  },
+  {
     "version": "0.5.10",
     "date": "2027-01-01",
     "changes": [
