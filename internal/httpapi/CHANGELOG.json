@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.5.10",
+    "date": "2027-01-01",
+    "changes": [
+      "feat(web): 新增 Android 壳语音会话状态同步上报（voice-shell-reporter），聚合语音频道与语音通话活跃状态及标签并去重上报 window.celeryShell.setVoiceSessionState，驱动新版 Android 壳按会话启停 WakeLock、WifiLock 与 MediaStyle 通知，普通浏览器及旧版壳静默兼容",
+      "test(web): 补充壳端语音状态上报的单会话、双会话并存、标签优先级、去重及降级单元测试"
+    ]
+  },
+  {
     "version": "0.5.9",
     "date": "2026-12-31",
     "changes": [
