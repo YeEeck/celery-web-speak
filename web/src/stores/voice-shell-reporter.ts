@@ -58,7 +58,17 @@ export function createVoiceShellReporter(
     update(input) {
       const callSubtitle = callSubtitleByStatus[input.callStatus]
       const channelStatusText = channelSubtitleByStatus[input.channelStatus]
-      if (!callSubtitle && !channelStatusText) {
+      let title: string
+      let subtitle: string
+      if (callSubtitle) {
+        // 优先级：同时活跃时语音通话完整优先（通话是更聚焦的会话），
+        // 避免把语音频道名错配给语音通话副标题；标题为空时由壳端回退默认文案。
+        title = input.callPeerName
+        subtitle = callSubtitle
+      } else if (channelStatusText) {
+        title = input.channelName
+        subtitle = formatChannelSubtitle(channelStatusText, input.guildName)
+      } else {
         if (!lastActive) return
         lastActive = false
         lastTitle = ''
@@ -66,10 +76,6 @@ export function createVoiceShellReporter(
         report(false, '', '')
         return
       }
-      // 优先级：同时活跃时语音通话完整优先（通话是更聚焦的会话），
-      // 避免把语音频道名错配给语音通话副标题；标题为空时由壳端回退默认文案。
-      const title = callSubtitle ? input.callPeerName : input.channelName
-      const subtitle = callSubtitle ?? formatChannelSubtitle(channelStatusText!, input.guildName)
       if (lastActive && lastTitle === title && lastSubtitle === subtitle) return
       lastActive = true
       lastTitle = title
