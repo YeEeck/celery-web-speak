@@ -390,12 +390,14 @@ export const useVoiceStore = defineStore('voice', () => {
     showToast: (message, type) => toast.show(message, type),
   })
 
-  // Android 壳保活（Ticket 03）：频道语音与语音通话的活跃态统一由 reporter 模块观察、
-  // 汇总并上报（ADR-0037：副作用与 watch 归有测试的模块，这里只接线）。初始基线是空闲，
-  // 空闲启动不上报；普通浏览器与旧版壳（未提供 setVoiceSessionState）由可选链静默跳过。
+  // Android 壳保活与语音通知状态上报：语音频道与语音通话的活跃态、标题与副标题
+  // 统一由 reporter 模块观察、汇总并上报（ADR-0037：副作用与 watch 归有测试的模块，这里只接线）。
+  // 初始基线是空闲，空闲启动不上报；优先调用 setVoiceSessionDetails，旧版壳降级到
+  // setVoiceSessionState，普通浏览器由可选链静默跳过。
   useVoiceShellReporter({
     channelStatus: session.status,
     channelName: session.connectedChannelName,
+    guildName: session.connectedGuildName,
     callStatus: call.status,
     callPeer: call.peer,
   })

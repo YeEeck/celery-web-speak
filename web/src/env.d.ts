@@ -13,6 +13,8 @@ declare global {
       version: () => string
       /** Present only on newer Android shells; callers must optional-chain it. */
       setVoiceSessionState?: (active: boolean, label: string) => void
+      /** Present only on newer Android shells; callers must prefer it and fall back to setVoiceSessionState. */
+      setVoiceSessionDetails?: (active: boolean, title: string, subtitle: string) => void
       /** Present only on newer Android shells; opens the shell's keep-alive guide. */
       openKeepAliveSettings?: () => void
     }
